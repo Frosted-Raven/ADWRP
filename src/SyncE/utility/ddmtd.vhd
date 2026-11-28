@@ -1,0 +1,98 @@
+library ieee;
+   use ieee.std_logic_1164.all;
+   use ieee.numeric_std.all;
+
+entity ddmtd is
+  port(
+    clk_ref, dco_clk, reset : in std_logic;
+    time_diff : out signed(17 downto 0)
+  );
+end ddmtd;
+
+architecture SyncE of ddmtd is
+  signal reg1, reg2, pll_clk   : std_logic;
+  signal reg1s, reg2s          : std_logic;
+  signal degreg1, degreg2      : std_logic;
+  signal deglitch1, deglitch2  : signed(9 downto 0);
+  signal tag_count, tag1, tag2 : unsigned(13 downto 0);
+begin
+
+  helper_pll : entity work.microPll
+    port map(
+      clk_ref => clk_ref,
+      reset   => reset,
+      clk_out => pll_clk
+    );
+
+  process(pll_clk, reset)
+  begin
+    if(reset = '0') then
+      reg1 <= '0';
+      reg2 <= '0';
+      reg1s <= '0';
+      reg2s <= '0';
+      deglitch1 <= (others=>'0');
+      deglitch2 <= (others=>'0');
+      tag_count <= (others=>'0');
+      degreg1 <= '0';
+      degreg2 <= '0';
+    elsif(rising_edge(pll_clk)) then
+      reg1 <= clk_ref;
+      reg2 <= dco_clk;
+
+      reg1s <= reg1;
+      reg2s <= reg2;
+
+      tag_count <= tag_count + 1;
+
+      if(reg1s = '1') then
+        if(deglitch1 = 511) then
+          degreg1 <= '1';
+        else
+          deglitch1 <= deglitch1 + 1;
+        end if;
+      else
+        if(deglitch1 = -512) then
+          degreg1 <= '0';
+        else
+          deglitch1 <= deglitch1 - 1;
+        end if;
+      end if;
+
+      if(reg2s = '1') then
+        if(deglitch2 = 511) then
+          degreg2 <= '1';
+        else
+          deglitch2 <= deglitch2 + 1;
+        end if;
+      else
+        if(deglitch2 = -512) then
+          degreg2 <= '0';
+        else
+          deglitch2 <= deglitch2 - 1;
+        end if;
+      end if;
+    end if;
+  end process;
+
+  process(degreg1, reset)
+  begin
+    if(reset = '0') then
+      tag1 <= (others=>'0');
+    elsif(rising_edge(degreg1)) then
+      tag1 <= tag_count;
+    end if;
+  end process;
+
+  process(degreg2, reset)
+  begin
+    if(reset = '0') then
+      tag2 <= (others=>'0');
+    elsif(rising_edge(degreg2)) then
+      tag2 <= tag_count;
+    end if;
+  end process;
+
+  time_diff <= resize(signed(tag2 - tag1), 18);
+
+end SyncE;
