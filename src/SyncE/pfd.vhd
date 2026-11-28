@@ -105,7 +105,7 @@ transfer_func_in <= to_signed(65535,17)  when ((resize(transfer_reg1, 18)+reg2) 
 transfer_func_out <= resize(shift_right((transfer_reg2 * b_coef), 6), 17) + resize(transfer_reg1, 17);
 
 mult <= transfer_func_out * signed('0' & g_coef);
-fcw_s <= resize(shift_right(mult, 10), 16) + to_signed(1024, 16);
+fcw_s <= resize(shift_right(mult, 4), 16) + to_signed(1024, 16);
 
 CNT_word_in <= "00000000000" when (fcw_s < 0)    else
                "11111111111" when (fcw_s > 2047) else

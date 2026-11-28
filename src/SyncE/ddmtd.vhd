@@ -3,6 +3,7 @@ library ieee;
    use ieee.numeric_std.all;
 
 entity ddmtd is
+  generic(N : natural := 64);
   port(
     clk_ref, dco_clk, reset : in std_logic;
     error_valid, pll_clk_out : out std_logic;
@@ -14,11 +15,13 @@ architecture SyncE of ddmtd is
   signal reg1, reg2, pll_clk   : std_logic;
   signal reg1s, reg2s          : std_logic;
   signal degreg1, degreg2, d2  : std_logic;
-  signal deglitch1, deglitch2  : signed(9 downto 0);
-  signal tag_count, tag1, tag2 : unsigned(13 downto 0);
+  signal deglitch1, deglitch2  : integer range (-N/16) to (N/16);
+  signal tag_count, tag1, tag2 : unsigned(14 downto 0);
+  signal diff_raw              : integer;
 begin
 
   helper_pll : entity work.microPll
+    generic map(N=>N)
     port map(
       clk_ref => clk_ref,
       reset   => reset,
@@ -32,8 +35,8 @@ begin
       reg2 <= '0';
       reg1s <= '0';
       reg2s <= '0';
-      deglitch1 <= (others=>'0');
-      deglitch2 <= (others=>'0');
+      deglitch1 <= 0;
+      deglitch2 <= 0;
       tag_count <= (others=>'0');
       degreg1 <= '0';
       degreg2 <= '0';
@@ -45,17 +48,21 @@ begin
       reg1s <= reg1;
       reg2s <= reg2;
 
-      tag_count <= tag_count + 1;
+      if(tag_count = N) then
+        tag_count <= (others=>'0');
+      else
+        tag_count <= tag_count + 1;
+      end if;
 
       d2 <= degreg2;
       if(reg1s = '1') then
-        if(deglitch1 = 511) then
+        if(deglitch1 = (N/16)) then
           degreg1 <= '1';
         else
           deglitch1 <= deglitch1 + 1;
         end if;
       else
-        if(deglitch1 = -512) then
+        if(deglitch1 = (-N/16)) then
           degreg1 <= '0';
         else
           deglitch1 <= deglitch1 - 1;
@@ -63,13 +70,13 @@ begin
       end if;
 
       if(reg2s = '1') then
-        if(deglitch2 = 511) then
+        if(deglitch2 = (N/16)) then
           degreg2 <= '1';
         else
           deglitch2 <= deglitch2 + 1;
         end if;
       else
-        if(deglitch2 = -512) then
+        if(deglitch2 = (-N/16)) then
           degreg2 <= '0';
         else
           deglitch2 <= deglitch2 - 1;
@@ -98,6 +105,8 @@ begin
 
   error_valid <= degreg2 and not d2;
   pll_clk_out <= pll_clk;
-  time_diff <= resize(signed(tag2 - tag1), 18);
+  diff_raw <= (to_integer(tag2)-to_integer(tag1)) mod (N+1);
+  time_diff <= to_signed(diff_raw - (N+1), 18) when (diff_raw > N/2) else
+               to_signed(diff_raw, 18);
 
 end SyncE;

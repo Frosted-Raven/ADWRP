@@ -3,6 +3,7 @@ library ieee;
    use ieee.numeric_std.all;
 
 entity microPll is
+   generic(N : natural := 64);
    port (
     clk_ref, reset : in  std_logic;
     clk_out : out std_logic
@@ -10,10 +11,10 @@ entity microPll is
 end microPll;
 
 architecture SyncE of microPll is
-  constant N : natural := 64;
-  signal dco_clk, div_clk, cnt_tog : std_logic;
+  signal dco_clk, div_clk, cnt_tog, ref_div : std_logic;
   signal cnt_word : unsigned(10 downto 0);
   signal div_cnt : natural range 0 to N-1 := 0;
+  signal ref_cnt : natural range 0 to N   := 0;
 begin
 
   process(dco_clk, reset)
@@ -36,14 +37,35 @@ begin
     end if;
   end process;
 
+  process(clk_ref, reset)
+  begin
+    if (reset = '0') then
+      ref_cnt <= 0;
+      ref_div <= '0';
+    elsif(rising_edge(clk_ref)) then
+      if(ref_cnt = N) then
+        ref_cnt <= 0;
+      else
+        ref_cnt <= ref_cnt + 1;
+      end if;
+
+      if(ref_cnt < (N+1)/2) then
+        ref_div <= '1';
+      else
+        ref_div <= '0';
+      end if;
+    end if;
+  end process;
+
+
   micro_pfd : entity work.pfd
     port map(
-      clk_ref  => clk_ref,
+      clk_ref  => ref_div,
       clk_div  => div_clk,
       clk_dco  => dco_clk,
       reset    => reset,
-      b_coef   => to_signed(0,7),
-      g_coef   => to_unsigned(16,7),
+      b_coef   => to_signed(-56,7),
+      g_coef   => to_unsigned(64,7),
       CNT_word => cnt_word,
       CNT_tog  => cnt_tog
     );
