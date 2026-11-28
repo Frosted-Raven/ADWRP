@@ -5,6 +5,7 @@ library ieee;
 entity ddmtd is
   port(
     clk_ref, dco_clk, reset : in std_logic;
+    error_valid, pll_clk_out : out std_logic;
     time_diff : out signed(17 downto 0)
   );
 end ddmtd;
@@ -12,7 +13,7 @@ end ddmtd;
 architecture SyncE of ddmtd is
   signal reg1, reg2, pll_clk   : std_logic;
   signal reg1s, reg2s          : std_logic;
-  signal degreg1, degreg2      : std_logic;
+  signal degreg1, degreg2, d2  : std_logic;
   signal deglitch1, deglitch2  : signed(9 downto 0);
   signal tag_count, tag1, tag2 : unsigned(13 downto 0);
 begin
@@ -36,6 +37,7 @@ begin
       tag_count <= (others=>'0');
       degreg1 <= '0';
       degreg2 <= '0';
+      d2 <= '0';
     elsif(rising_edge(pll_clk)) then
       reg1 <= clk_ref;
       reg2 <= dco_clk;
@@ -45,6 +47,7 @@ begin
 
       tag_count <= tag_count + 1;
 
+      d2 <= degreg2;
       if(reg1s = '1') then
         if(deglitch1 = 511) then
           degreg1 <= '1';
@@ -93,6 +96,8 @@ begin
     end if;
   end process;
 
+  error_valid <= degreg2 and not d2;
+  pll_clk_out <= pll_clk;
   time_diff <= resize(signed(tag2 - tag1), 18);
 
 end SyncE;
