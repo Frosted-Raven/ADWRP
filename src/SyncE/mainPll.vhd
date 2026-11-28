@@ -12,7 +12,7 @@ end pll;
 
 architecture SyncE of pll is
   signal dco_clk, cnt_tog, toggle : std_logic;
-  signal pll_clk_out, error_valid : std_logic;
+  signal pll_clk_out, pll_rst, error_valid : std_logic;
   signal time_diff : signed(17 downto 0);
   signal transfer_reg1, transfer_reg2, transfer_func_in, transfer_func_out : signed(17 downto 0);
   signal cnt_word : unsigned(19 downto 0);
@@ -30,7 +30,8 @@ begin
       reset       => reset,
       time_diff   => time_diff,
       error_valid => error_valid,
-      pll_clk_out => pll_clk_out
+      pll_clk_out => pll_clk_out,
+      pll_rst_out => pll_rst
     );
 
   dco : entity work.ringDCO
@@ -49,9 +50,9 @@ begin
                       to_signed(-131072,18) when ((resize(transfer_reg1, 19)+time_diff) <-131072) else
                       resize(time_diff + transfer_reg1, 18);
 
-  process(pll_clk_out, reset)
+  process(pll_clk_out, pll_rst)
   begin
-    if(reset = '0') then
+    if(pll_rst = '0') then
       transfer_reg1 <= (others=>'0');
       transfer_reg2 <= (others=>'0');
       CNT_word_reg  <= to_unsigned(458752, 20);

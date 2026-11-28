@@ -16,7 +16,9 @@ entity pfd is
 end pfd;
 
 architecture SyncE of pfd is
-  signal Qref, Qdiv, rst, toggle : std_logic;
+  signal Qref, Qdiv, toggle : std_logic;
+  signal ref_s : std_logic_vector(2 downto 0);
+  signal div_d, ref_edge, div_edge, done, strobe : std_logic;
   signal Qre_vec, Qdi_vec : std_logic_vector(1 downto 0);
   signal pfd_to_cont : signed(1 downto 0);
   signal reg1in, reg1 : signed(13 downto 0);
@@ -25,44 +27,51 @@ architecture SyncE of pfd is
   signal transfer_func_out : signed(16 downto 0);
   signal mult : signed(24 downto 0);
   signal fcw_s : signed(15 downto 0);
-  signal word_out : std_logic_vector(10 downto 0);
   signal CNT_word_in, CNT_word_reg : unsigned(10 downto 0);
 begin
 
 -- PFD Section
-process(clk_ref, reset, rst)
+process(clk_dco, reset)
 begin
    if(reset = '0') then
-     Qref <= '0';
-   elsif(rst = '1') then
-     Qref <= '0';
-   elsif(rising_edge(clk_ref)) then
-     Qref <= '1';
+     ref_s <= (others => '0');
+     div_d <= '0';
+   elsif(rising_edge(clk_dco)) then
+     ref_s <= ref_s(1 downto 0) & clk_ref;
+     div_d <= clk_div;
    end if;
 end process;
 
-process(clk_div, reset, rst)
-begin
-  if(reset = '0' or rst = '1') then
-    Qdiv <= '0';
-  elsif(rising_edge(clk_div)) then
-    Qdiv <= '1';
-  end if;
-end process;
+ref_edge <= ref_s(1) and not ref_s(2);
+div_edge <= clk_div and not div_d;
+done <= (Qref or ref_edge) and (Qdiv or div_edge);
 
-rst <= Qref and Qdiv;
 Qre_vec <= '0' & Qref;
 Qdi_vec <= Qdiv & Qdiv;
 
 pfd_to_cont <= signed(Qre_vec) + signed(Qdi_vec);
 
 -- Controller Section
-process(clk_dco, reset, rst)
+process(clk_dco, reset)
 begin
-   if(reset = '0' or rst = '1') then
+   if(reset = '0') then
+     Qref <= '0';
+     Qdiv <= '0';
      reg1 <= (others => '0');
+     reg2 <= (others => '0');
+     strobe <= '0';
    elsif(rising_edge(clk_dco)) then
-     reg1 <= reg1in;
+     strobe <= done;
+     if(done = '1') then
+       Qref <= '0';
+       Qdiv <= '0';
+       reg1 <= (others => '0');
+       reg2 <= reg2in;
+     else
+       Qref <= Qref or ref_edge;
+       Qdiv <= Qdiv or div_edge;
+       reg1 <= reg1in;
+     end if;
    end if;
 end process;
 
@@ -70,31 +79,24 @@ reg1in <= reg1 when (((reg1 = "01111111111111") and (pfd_to_cont = "01"))
                      or((reg1 = "10000000000000") and (pfd_to_cont = "11"))) else
           reg1 + pfd_to_cont;
 
-process(rst, reset)
-begin
-   if(reset = '0') then
-    reg2 <= (others => '0');
-   elsif(rising_edge(rst)) then
-    reg2 <= reg2in;
-   end if;
-end process;
-
 reg2in <= "0111111111111" when(reg1 > 4095)  else
           "1000000000000" when(reg1 < -4096) else
           resize(reg1, 13);
 
-process(clk_ref, reset)
+process(clk_dco, reset)
 begin
   if(reset = '0') then
     transfer_reg1 <= (others => '0');
     transfer_reg2 <= (others => '0');
     CNT_word_reg <= to_unsigned(1024, 11);
     toggle <= '0';
-  elsif(rising_edge(clk_ref)) then
-    transfer_reg2 <= transfer_reg1;
-    transfer_reg1 <= transfer_func_in;
-    CNT_word_reg <= CNT_word_in;
-    toggle <= not toggle;
+  elsif(rising_edge(clk_dco)) then
+    if(strobe = '1') then
+      transfer_reg2 <= transfer_reg1;
+      transfer_reg1 <= transfer_func_in;
+      CNT_word_reg <= CNT_word_in;
+      toggle <= not toggle;
+    end if;
   end if;
 end process;
 

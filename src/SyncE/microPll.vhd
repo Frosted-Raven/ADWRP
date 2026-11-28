@@ -12,14 +12,29 @@ end microPll;
 
 architecture SyncE of microPll is
   signal dco_clk, div_clk, cnt_tog, ref_div : std_logic;
+  signal dco_rst, ref_rst : std_logic;
   signal cnt_word : unsigned(10 downto 0);
   signal div_cnt : natural range 0 to N-1 := 0;
   signal ref_cnt : natural range 0 to N   := 0;
 begin
 
-  process(dco_clk, reset)
+  dco_reset : entity work.resetSync
+    port map(
+      clk       => dco_clk,
+      reset     => reset,
+      reset_out => dco_rst
+    );
+
+  ref_reset : entity work.resetSync
+    port map(
+      clk       => clk_ref,
+      reset     => reset,
+      reset_out => ref_rst
+    );
+
+  process(dco_clk, dco_rst)
   begin
-    if (reset = '0') then
+    if (dco_rst = '0') then
       div_cnt <= 0;
       div_clk <= '0';
     elsif (rising_edge(dco_clk)) then
@@ -37,9 +52,9 @@ begin
     end if;
   end process;
 
-  process(clk_ref, reset)
+  process(clk_ref, ref_rst)
   begin
-    if (reset = '0') then
+    if (ref_rst = '0') then
       ref_cnt <= 0;
       ref_div <= '0';
     elsif(rising_edge(clk_ref)) then
@@ -63,7 +78,7 @@ begin
       clk_ref  => ref_div,
       clk_div  => div_clk,
       clk_dco  => dco_clk,
-      reset    => reset,
+      reset    => dco_rst,
       b_coef   => to_signed(-56,7),
       g_coef   => to_unsigned(64,7),
       CNT_word => cnt_word,

@@ -6,13 +6,14 @@ entity ddmtd is
   generic(N : natural := 64);
   port(
     clk_ref, dco_clk, reset : in std_logic;
-    error_valid, pll_clk_out : out std_logic;
+    error_valid, pll_clk_out, pll_rst_out : out std_logic;
     time_diff : out signed(17 downto 0)
   );
 end ddmtd;
 
 architecture SyncE of ddmtd is
   signal reg1, reg2, pll_clk   : std_logic;
+  signal pll_rst, valid, d1    : std_logic;
   signal reg1s, reg2s          : std_logic;
   signal degreg1, degreg2, d2  : std_logic;
   signal deglitch1, deglitch2  : integer range (-N/16) to (N/16);
@@ -28,9 +29,16 @@ begin
       clk_out => pll_clk
     );
 
-  process(pll_clk, reset)
+  pll_reset : entity work.resetSync
+    port map(
+      clk       => pll_clk,
+      reset     => reset,
+      reset_out => pll_rst
+    );
+
+  process(pll_clk, pll_rst)
   begin
-    if(reset = '0') then
+    if(pll_rst = '0') then
       reg1 <= '0';
       reg2 <= '0';
       reg1s <= '0';
@@ -38,9 +46,13 @@ begin
       deglitch1 <= 0;
       deglitch2 <= 0;
       tag_count <= (others=>'0');
+      tag1 <= (others=>'0');
+      tag2 <= (others=>'0');
       degreg1 <= '0';
       degreg2 <= '0';
+      d1 <= '0';
       d2 <= '0';
+      valid <= '0';
     elsif(rising_edge(pll_clk)) then
       reg1 <= clk_ref;
       reg2 <= dco_clk;
@@ -54,7 +66,18 @@ begin
         tag_count <= tag_count + 1;
       end if;
 
+      d1 <= degreg1;
       d2 <= degreg2;
+      valid <= degreg2 and not d2;
+
+      if(degreg1 = '1' and d1 = '0') then
+        tag1 <= tag_count;
+      end if;
+
+      if(degreg2 = '1' and d2 = '0') then
+        tag2 <= tag_count;
+      end if;
+
       if(reg1s = '1') then
         if(deglitch1 = (N/16)) then
           degreg1 <= '1';
@@ -85,26 +108,9 @@ begin
     end if;
   end process;
 
-  process(degreg1, reset)
-  begin
-    if(reset = '0') then
-      tag1 <= (others=>'0');
-    elsif(rising_edge(degreg1)) then
-      tag1 <= tag_count;
-    end if;
-  end process;
-
-  process(degreg2, reset)
-  begin
-    if(reset = '0') then
-      tag2 <= (others=>'0');
-    elsif(rising_edge(degreg2)) then
-      tag2 <= tag_count;
-    end if;
-  end process;
-
-  error_valid <= degreg2 and not d2;
+  error_valid <= valid;
   pll_clk_out <= pll_clk;
+  pll_rst_out <= pll_rst;
   diff_raw <= (to_integer(tag2)-to_integer(tag1)) mod (N+1);
   time_diff <= to_signed(diff_raw - (N+1), 18) when (diff_raw > N/2) else
                to_signed(diff_raw, 18);

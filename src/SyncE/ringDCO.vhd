@@ -43,6 +43,11 @@ architecture SyncE of ringDCO is
    signal cnt_int_sync : unsigned(3 downto 0);
    signal cnt_frac_sync : std_logic_vector(cnt_input-1 downto 0);
    signal tog_s : std_logic_vector(2 downto 0);
+   signal dsm_clk_n, dsm_rst : std_logic;
+
+   attribute keep : boolean;
+   attribute keep of lpback, bypass, adjust, dco_out, dsm_clk : signal is true;
+   attribute keep of fix, tap, f_tap : signal is true;
 
    constant prop_delay : time := 50 ps;
 begin
@@ -86,17 +91,26 @@ begin
               '0'    after prop_delay;
 
 -- Delta Sigma Modulator with Dither
+   dsm_clk_n <= not dsm_clk;
+
+   dsm_reset : entity work.resetSync
+     port map(
+       clk       => dsm_clk_n,
+       reset     => reset,
+       reset_out => dsm_rst
+     );
+
    sum1 <= ('0' & sum_reg1(cnt_input-1 downto 0)) + ('0' & unsigned(cnt_frac_sync)) + ('0' & unsigned(lfsr(9 downto 9)));
 
    sum2 <= ('0' & sum_reg2(cnt_input-1 downto 0)) + ('0' & sum1(cnt_input-1 downto 0));
 
    sum3 <= ('0' & sum_reg3(cnt_input-1 downto 0)) + ('0' & sum2(cnt_input-1 downto 0));
 
-   process(dsm_clk, reset)
+   process(dsm_clk, dsm_rst)
       variable lfsr_var : std_logic_vector(15 downto 0) := lfsr_start;
       variable s_calc : signed (4 downto 0);
       begin
-      if(reset = '0') then
+      if(dsm_rst = '0') then
         lfsr_var := lfsr_start;
         lfsr <= lfsr_start;
         sum_reg1 <= (others => '0');

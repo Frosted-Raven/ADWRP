@@ -2,6 +2,8 @@ GHDL      = ghdl
 SYNCE_DIR = src/SyncE
 SYNCE_TB  = tests/SyncE
 
+COMMON = $(SYNCE_DIR)/resetSync.vhd
+
 SYNCE = $(addprefix $(SYNCE_DIR)/,\
             pfd.vhd \
             microPll.vhd \
@@ -24,7 +26,7 @@ FLAGS = --std=08 --workdir=$(BUILD)
 
 compile:
 	mkdir -p $(BUILD)
-	$(GHDL) -a $(FLAGS) $(DCO) $(SYNCE)
+	$(GHDL) -a $(FLAGS) $(COMMON) $(DCO) $(SYNCE)
 
 run-%: compile
 	$(GHDL) -a $(FLAGS) $(SYNCE_TB)/$*.vhd
