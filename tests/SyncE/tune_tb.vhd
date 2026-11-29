@@ -8,6 +8,7 @@ entity tune_tb is
     N            : natural := 64;
     Tref_fs      : natural := 8000000;
     stage_fs     : natural := 125000;
+    mismatch_ppm : integer := 0;
     b_coef       : integer := -63;
     g_coef       : natural := 16;
     g_shift      : natural := 3;
@@ -39,7 +40,8 @@ begin
       helper_b     => helper_b,
       helper_g     => helper_g,
       helper_shift => helper_shift,
-      stage_delay  => stage_fs * 1 fs)
+      helper_delay => stage_fs * 1 fs,
+      main_delay   => integer(real(stage_fs) * (1.0 + real(mismatch_ppm) / 1.0e6)) * 1 fs)
     port map(
       clk_ref=>ref,
       reset=>rst,

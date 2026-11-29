@@ -22,7 +22,7 @@ endif
 BUILD = build/$(MODE)
 FLAGS = --std=08 --workdir=$(BUILD)
 
-.PHONY: compile clean tune
+.PHONY: compile clean tune range_test
 
 compile:
 	mkdir -p $(BUILD)
@@ -40,7 +40,12 @@ tune:
 	$(GHDL) -e --std=08 --workdir=build/fast tune_tb
 	$(GHDL) -a --std=08 --workdir=build/real $(SYNCE_TB)/tune_tb.vhd
 	$(GHDL) -e --std=08 --workdir=build/real tune_tb
-	python3 $(SYNCE_TB)/tune.py --workdir build/fast --confirm-workdir build/real $(ARGS)
+	python3 -B $(SYNCE_TB)/tune.py --workdir build/fast --confirm-workdir build/real $(ARGS)
+
+range_test: compile
+	$(GHDL) -a $(FLAGS) $(SYNCE_TB)/tune_tb.vhd
+	$(GHDL) -e $(FLAGS) tune_tb
+	python3 -B $(SYNCE_TB)/range_test.py --workdir $(BUILD) $(ARGS)
 
 wave-%: run-%
 	gtkwave $(BUILD)/$*.ghw &

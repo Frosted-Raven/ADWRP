@@ -5,14 +5,15 @@ library ieee;
 entity pll is
   generic(
     N            : natural := 64;
-    b_coef       : integer := -62;
-    g_coef       : natural := 16;
+    b_coef       : integer := -60;
+    g_coef       : natural := 32;
     g_shift      : natural := 3;
     helper_b     : integer := -56;
     helper_g     : natural := 64;
     helper_shift : natural := 4;
-    stage_delay  : time    := 125 ps;
-    seed_bias    : natural := 0
+    helper_delay : time    := 125 ps;
+    main_delay   : time    := 125 ps;
+    seed_bias    : natural := 8500
   );
   port(
      clk_ref, reset : in std_logic;
@@ -42,7 +43,7 @@ begin
       helper_b     => helper_b,
       helper_g     => helper_g,
       helper_shift => helper_shift,
-      stage_delay  => stage_delay
+      stage_delay  => helper_delay
     )
     port map(
       clk_ref     => clk_ref,
@@ -59,7 +60,7 @@ begin
   dco : entity work.ringDCO
     generic map(
       cnt_input   => 16,
-      stage_delay => stage_delay
+      stage_delay => main_delay
     )
     port map(
       delay_adj => "00",
