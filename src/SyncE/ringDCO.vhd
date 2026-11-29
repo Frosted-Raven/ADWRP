@@ -9,6 +9,7 @@ entity ringDCO is
      decoder_paths : natural := 4;
      cnt_input    : natural := 16;
      lfsr_start : std_logic_vector(15 downto 0) := x"A72D";
+     stage_delay : time := 125 ps;
      reg_margin : natural := 4
    );
    port (
@@ -49,7 +50,7 @@ architecture SyncE of ringDCO is
    attribute keep of lpback, bypass, adjust, dco_out, dsm_clk : signal is true;
    attribute keep of fix, tap, f_tap : signal is true;
 
-   constant prop_delay : time := 50 ps;
+   constant prop_delay : time := stage_delay;
 begin
 -- Adjustable Delay
    bypass <= lpback after prop_delay when(TRUE) else

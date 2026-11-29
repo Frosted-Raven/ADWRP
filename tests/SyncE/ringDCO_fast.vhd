@@ -11,7 +11,7 @@ begin
   end process;
   process variable T : time; begin
     if reset = '0' then clk_out <= '0'; wait until reset = '1'; end if;
-    T := integer((3900.0 - 100.0*code) * 1000.0) * 1 fs;
+    T := integer(2.0 * real(stage_delay / 1 fs) * (real(2*select_delay + 3 + reg_margin) - code)) * 1 fs;
     clk_out <= '1'; wait for T/2;
     clk_out <= '0'; wait for T/2;
   end process;
