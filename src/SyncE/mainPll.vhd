@@ -13,16 +13,17 @@ entity pll is
     helper_shift : natural := 4;
     helper_delay : time    := 125 ps;
     main_delay   : time    := 125 ps;
-    seed_bias    : natural := 8500
+    seed_bias    : natural := 8500;
+    lck_thresh   : natural := 16
   );
   port(
      clk_ref, reset : in std_logic;
-     clk_out : out std_logic
+     clk_out, is_locked : out std_logic
   );
 end pll;
 
 architecture SyncE of pll is
-  signal dco_clk, cnt_tog, toggle, lock_flg, lock_d : std_logic;
+  signal dco_clk, cnt_tog, toggle, lock,  h_lock_flg, h_lock_d : std_logic;
   signal pll_clk_out, pll_rst, error_valid : std_logic;
   signal time_diff : signed(17 downto 0);
   signal transfer_reg1, transfer_reg2, transfer_func_in, transfer_func_out : signed(17 downto 0);
@@ -32,6 +33,7 @@ architecture SyncE of pll is
   signal CNT_word_in, CNT_word_reg : unsigned(19 downto 0);
   signal seed_data : unsigned(10 downto 0);
   signal modifier, seed_calc : unsigned(19 downto 0);
+  signal lock_state : integer range 0 to 64;
   constant b_coef_s : signed(6 downto 0) := to_signed(b_coef, 7);
   constant g_coef_u : unsigned(6 downto 0) := to_unsigned(g_coef, 7);
   constant start : natural := 458752;
@@ -83,14 +85,15 @@ begin
       transfer_reg2 <= (others=>'0');
       CNT_word_reg  <= to_unsigned(start, 20);
       toggle <= '0';
+      lock <= '0';
+      lock_state <= 0;
     elsif(rising_edge(pll_clk_out)) then
-      lock_d <= lock_flg;
-      if(lock_flg = '0') then
+      h_lock_d <= h_lock_flg;
+      if(h_lock_flg = '0') then
         transfer_reg1 <= (others=>'0');
         transfer_reg2 <= (others=>'0');
         CNT_word_reg <= to_unsigned(start, 20);
-        toggle <= '0';
-      elsif(lock_d = '0') then
+      elsif(h_lock_d = '0') then
         modifier <= seed_calc;
         CNT_word_reg <= seed_calc;
         toggle <= not toggle;
@@ -99,6 +102,17 @@ begin
          transfer_reg1 <= transfer_func_in;
          CNT_word_reg <= CNT_word_in;
          toggle <= not toggle;
+
+         if(abs(time_diff) <= lck_thresh) then
+           if(lock_state = 64) then
+             lock <= '1';
+           else
+             lock_state <= lock_state + 1;
+           end if;
+         else
+           lock <= '0';
+           lock_state <= 0;
+         end if;
       end if;
     end if;
   end process;
@@ -119,5 +133,5 @@ begin
   cnt_word <= CNT_word_reg;
   cnt_tog  <= toggle;
   clk_out <= dco_clk;
-
+  is_locked <= lock;
 end SyncE;
