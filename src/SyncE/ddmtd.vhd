@@ -46,7 +46,7 @@ begin
     port map(
       clk_ref  => clk_ref,
       reset    => reset,
-      ref_lost => ref_flag,
+      ref_lost => lost_ref,
       clk_out  => pll_clk,
       lock_flg => is_locked,
       seed_data=> seed_data

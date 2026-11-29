@@ -8,7 +8,8 @@ SYNCE = $(addprefix $(SYNCE_DIR)/,\
             pfd.vhd \
             microPll.vhd \
             ddmtd.vhd \
-            mainPll.vhd)
+            mainPll.vhd \
+            syncE.vhd)
 
 ifdef REAL
 	MODE = real
@@ -20,9 +21,12 @@ else
 endif
 
 BUILD = build/$(MODE)
+
+QUARTUS_STA ?= /mnt/c/altera_lite/25.1std/quartus/bin64/quartus_sta.exe
+QUARTUS_PRJ  = $(SYNCE_DIR)
 FLAGS = --std=08 --workdir=$(BUILD)
 
-.PHONY: compile clean tune range_test
+.PHONY: compile clean tune range_test ring_delay
 
 compile:
 	mkdir -p $(BUILD)
@@ -46,6 +50,9 @@ range_test: compile
 	$(GHDL) -a $(FLAGS) $(SYNCE_TB)/tune_tb.vhd
 	$(GHDL) -e $(FLAGS) tune_tb
 	python3 -B $(SYNCE_TB)/range_test.py --workdir $(BUILD) $(ARGS)
+
+ring_delay:
+	python3 -B $(SYNCE_TB)/ring_delay.py --sta $(QUARTUS_STA) --project $(QUARTUS_PRJ) $(ARGS)
 
 wave-%: run-%
 	gtkwave $(BUILD)/$*.ghw &

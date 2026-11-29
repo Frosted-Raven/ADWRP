@@ -1,2 +1,12 @@
 # Builds
 build/
+
+# Quartus generated
+db/
+incremental_db/
+output_files/
+simulation/
+greybox_tmp/
+*.qws
+*.qarlog
+*.bak
