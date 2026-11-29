@@ -9,11 +9,12 @@ entity ddmtd is
     helper_g     : natural := 64;
     helper_shift : natural := 4;
     stage_delay  : time    := 125 ps;
-    max_cycles   : natural := 1
+    max_cycles   : natural := 1;
+    good_beats   : natural := 16
   );
   port(
     clk_ref, dco_clk, reset : in std_logic;
-    error_valid, pll_clk_out, pll_rst_out, lock_flg : out std_logic;
+    error_valid, pll_clk_out, pll_rst_out, lock_flg, ref_flag : out std_logic;
     time_diff : out signed(17 downto 0);
     seed_data : out unsigned(10 downto 0)
   );
@@ -24,10 +25,12 @@ architecture SyncE of ddmtd is
   signal pll_rst, valid, d1    : std_logic;
   signal reg1s, reg2s          : std_logic;
   signal degreg1, degreg2, d2  : std_logic;
-  signal is_locked             : std_logic;
+  signal is_locked, lost_ref   : std_logic;
   signal phase, phase_prv, step: signed(17 downto 0);
   signal deglitch1, deglitch2  : integer range (-N/16) to (N/16);
   signal tag_count, tag1, tag2 : unsigned(14 downto 0);
+  signal ref_checker           : integer range 0 to good_beats;
+  signal beat_cnt              : integer range 0 to 2*N;
   signal diff_raw              : integer;
   signal cycles, cycles_in     : integer range -max_cycles to max_cycles;
 begin
@@ -74,6 +77,9 @@ begin
       valid <= '0';
       phase_prv <= (others=>'0');
       cycles <= 0;
+      lost_ref <= '1';
+      ref_checker <= 0;
+      beat_cnt <= 0;
     elsif(rising_edge(pll_clk)) then
       reg1 <= clk_ref;
       reg2 <= dco_clk;
@@ -91,13 +97,25 @@ begin
       d2 <= degreg2;
       valid <= degreg2 and not d2;
 
+
       if(valid = '1') then
         phase_prv <= phase;
         cycles <= cycles_in;
       end if;
 
       if(degreg1 = '1' and d1 = '0') then
+        beat_cnt <= 0;
         tag1 <= tag_count;
+        if(ref_checker = good_beats) then
+          lost_ref <='0';
+        else
+          ref_checker <= ref_checker + 1;
+        end if;
+      elsif(beat_cnt = 2*N) then
+        lost_ref <= '1';
+        ref_checker <= 0;
+      else
+        beat_cnt <= beat_cnt + 1;
       end if;
 
       if(degreg2 = '1' and d2 = '0') then
@@ -149,4 +167,5 @@ begin
 
   time_diff <= phase + to_signed(cycles_in * N, 18);
   lock_flg <= is_locked;
+  ref_flag <= lost_ref;
 end SyncE;

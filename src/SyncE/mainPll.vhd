@@ -18,7 +18,7 @@ entity pll is
   );
   port(
      clk_ref, reset : in std_logic;
-     clk_out, is_locked : out std_logic
+     clk_out, is_locked, ref_flag : out std_logic
   );
 end pll;
 
@@ -55,7 +55,8 @@ begin
       error_valid => error_valid,
       pll_clk_out => pll_clk_out,
       pll_rst_out => pll_rst,
-      lock_flg    => lock_flg,
+      lock_flg    => h_lock_flg,
+      ref_flag    => ref_flag,
       seed_data   => seed_data
     );
 
@@ -87,12 +88,16 @@ begin
       toggle <= '0';
       lock <= '0';
       lock_state <= 0;
+      h_lock_d <= '0';
+      modifier <= to_unsigned(start, 20);
     elsif(rising_edge(pll_clk_out)) then
       h_lock_d <= h_lock_flg;
       if(h_lock_flg = '0') then
         transfer_reg1 <= (others=>'0');
         transfer_reg2 <= (others=>'0');
         CNT_word_reg <= to_unsigned(start, 20);
+        lock <= '0';
+        lock_state <= 0;
       elsif(h_lock_d = '0') then
         modifier <= seed_calc;
         CNT_word_reg <= seed_calc;
