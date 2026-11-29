@@ -3,7 +3,9 @@ library IEEE;
    use IEEE.numeric_std.all;
 
 entity pfd is
-   generic(g_shift : natural := 4);
+   generic(
+     g_shift : natural := 4;
+     lck_thresh : natural := 2);
    port (
     clk_ref  : in std_logic;
     clk_div  : in std_logic;
@@ -12,7 +14,7 @@ entity pfd is
     b_coef   : in signed(6 downto 0);
     g_coef   : in unsigned(6 downto 0);
     CNT_word : out unsigned(10 downto 0);
-    CNT_tog  : out std_logic
+    CNT_tog, lock_flg : out std_logic
    );
 end pfd;
 
@@ -29,6 +31,7 @@ architecture SyncE of pfd is
   signal mult : signed(24 downto 0);
   signal fcw_s : signed(15 downto 0);
   signal CNT_word_in, CNT_word_reg : unsigned(10 downto 0);
+  signal lock_status : integer range 0 to 64;
   constant start: natural := 1024;
 begin
 
@@ -62,6 +65,8 @@ begin
      reg1 <= (others => '0');
      reg2 <= (others => '0');
      strobe <= '0';
+     lock_status <= 0;
+     lock_flg <= '0';
    elsif(rising_edge(clk_dco)) then
      strobe <= done;
      if(done = '1') then
@@ -69,6 +74,17 @@ begin
        Qdiv <= '0';
        reg1 <= (others => '0');
        reg2 <= reg2in;
+
+       if(abs(reg2in) <= lck_thresh) then
+         if(lock_status = 64) then
+           lock_flg <= '1';
+         else
+           lock_status <= lock_status + 1;
+         end if;
+       else
+         lock_flg <= '0';
+         lock_status <= 0;
+       end if;
      else
        Qref <= Qref or ref_edge;
        Qdiv <= Qdiv or div_edge;

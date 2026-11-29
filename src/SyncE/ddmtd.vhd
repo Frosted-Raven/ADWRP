@@ -13,8 +13,9 @@ entity ddmtd is
   );
   port(
     clk_ref, dco_clk, reset : in std_logic;
-    error_valid, pll_clk_out, pll_rst_out : out std_logic;
-    time_diff : out signed(17 downto 0)
+    error_valid, pll_clk_out, pll_rst_out, lock_flg : out std_logic;
+    time_diff : out signed(17 downto 0);
+    seed_data : out unsigned(10 downto 0)
   );
 end ddmtd;
 
@@ -23,6 +24,7 @@ architecture SyncE of ddmtd is
   signal pll_rst, valid, d1    : std_logic;
   signal reg1s, reg2s          : std_logic;
   signal degreg1, degreg2, d2  : std_logic;
+  signal is_locked             : std_logic;
   signal phase, phase_prv, step: signed(17 downto 0);
   signal deglitch1, deglitch2  : integer range (-N/16) to (N/16);
   signal tag_count, tag1, tag2 : unsigned(14 downto 0);
@@ -39,9 +41,11 @@ begin
       stage_delay => stage_delay
     )
     port map(
-      clk_ref => clk_ref,
-      reset   => reset,
-      clk_out => pll_clk
+      clk_ref  => clk_ref,
+      reset    => reset,
+      clk_out  => pll_clk,
+      lock_flg => is_locked,
+      seed_data=> seed_data
     );
 
   pll_reset : entity work.resetSync
@@ -144,5 +148,5 @@ begin
                cycles;
 
   time_diff <= phase + to_signed(cycles_in * N, 18);
-
+  lock_flg <= is_locked;
 end SyncE;

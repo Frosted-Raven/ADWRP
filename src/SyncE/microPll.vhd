@@ -12,13 +12,14 @@ entity microPll is
    );
    port (
     clk_ref, reset : in  std_logic;
-    clk_out : out std_logic
+    clk_out, lock_flg : out std_logic;
+    seed_data : out unsigned(10 downto 0)
    );
 end microPll;
 
 architecture SyncE of microPll is
   signal dco_clk, div_clk, cnt_tog, ref_div : std_logic;
-  signal dco_rst, ref_rst : std_logic;
+  signal dco_rst, ref_rst, is_locked : std_logic;
   signal cnt_word : unsigned(10 downto 0);
   signal div_cnt : natural range 0 to N-1 := 0;
   signal ref_cnt : natural range 0 to N   := 0;
@@ -89,7 +90,8 @@ begin
       b_coef   => to_signed(b_coef,7),
       g_coef   => to_unsigned(g_coef,7),
       CNT_word => cnt_word,
-      CNT_tog  => cnt_tog
+      CNT_tog  => cnt_tog,
+      lock_flg => is_locked
     );
 
   dco : entity work.ringDCO
@@ -106,5 +108,7 @@ begin
       clk_out   => dco_clk
     );
 
+  lock_flg <= is_locked;
   clk_out <= dco_clk;
+  seed_data <= cnt_word;
 end SyncE;

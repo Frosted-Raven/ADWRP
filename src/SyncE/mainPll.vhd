@@ -11,7 +11,8 @@ entity pll is
     helper_b     : integer := -56;
     helper_g     : natural := 64;
     helper_shift : natural := 4;
-    stage_delay  : time    := 125 ps
+    stage_delay  : time    := 125 ps;
+    seed_bias    : natural := 0
   );
   port(
      clk_ref, reset : in std_logic;
@@ -20,7 +21,7 @@ entity pll is
 end pll;
 
 architecture SyncE of pll is
-  signal dco_clk, cnt_tog, toggle : std_logic;
+  signal dco_clk, cnt_tog, toggle, lock_flg, lock_d : std_logic;
   signal pll_clk_out, pll_rst, error_valid : std_logic;
   signal time_diff : signed(17 downto 0);
   signal transfer_reg1, transfer_reg2, transfer_func_in, transfer_func_out : signed(17 downto 0);
@@ -28,9 +29,12 @@ architecture SyncE of pll is
   signal mult : signed(25 downto 0);
   signal fcw_s : signed(29 downto 0);
   signal CNT_word_in, CNT_word_reg : unsigned(19 downto 0);
+  signal seed_data : unsigned(10 downto 0);
+  signal modifier, seed_calc : unsigned(19 downto 0);
   constant b_coef_s : signed(6 downto 0) := to_signed(b_coef, 7);
   constant g_coef_u : unsigned(6 downto 0) := to_unsigned(g_coef, 7);
-  constant modifier : natural := 458752;
+  constant start : natural := 458752;
+  constant ring_k : natural := 39;
 begin
   phase_detect : entity work.ddmtd
     generic map(
@@ -47,7 +51,9 @@ begin
       time_diff   => time_diff,
       error_valid => error_valid,
       pll_clk_out => pll_clk_out,
-      pll_rst_out => pll_rst
+      pll_rst_out => pll_rst,
+      lock_flg    => lock_flg,
+      seed_data   => seed_data
     );
 
   dco : entity work.ringDCO
@@ -74,10 +80,20 @@ begin
     if(pll_rst = '0') then
       transfer_reg1 <= (others=>'0');
       transfer_reg2 <= (others=>'0');
-      CNT_word_reg  <= to_unsigned(modifier, 20);
+      CNT_word_reg  <= to_unsigned(start, 20);
       toggle <= '0';
     elsif(rising_edge(pll_clk_out)) then
-      if(error_valid = '1') then
+      lock_d <= lock_flg;
+      if(lock_flg = '0') then
+        transfer_reg1 <= (others=>'0');
+        transfer_reg2 <= (others=>'0');
+        CNT_word_reg <= to_unsigned(start, 20);
+        toggle <= '0';
+      elsif(lock_d = '0') then
+        modifier <= seed_calc;
+        CNT_word_reg <= seed_calc;
+        toggle <= not toggle;
+      elsif(error_valid = '1') then
          transfer_reg2 <= transfer_reg1;
          transfer_reg1 <= transfer_func_in;
          CNT_word_reg <= CNT_word_in;
@@ -86,10 +102,15 @@ begin
     end if;
   end process;
 
+  seed_calc <= shift_left(resize(seed_data, 20), 9) +
+               shift_left(to_unsigned(ring_k*128, 20) -
+                          resize(seed_data, 20), 3) +
+               to_unsigned(seed_bias, 20);
+
   transfer_func_out <= resize(shift_right((transfer_reg2 * b_coef_s), 6), 18) + resize(transfer_reg1, 18);
 
   mult <= transfer_func_out * signed('0' & g_coef_u);
-  fcw_s <= shift_left(resize(mult, 30), g_shift) + to_signed(modifier, 30);
+  fcw_s <= shift_left(resize(mult, 30), g_shift) + signed(resize(modifier, 30));
 
   CNT_word_in <= (others=>'0') when (fcw_s < 0)    else
                  (others=>'1') when (fcw_s > 1048575) else
