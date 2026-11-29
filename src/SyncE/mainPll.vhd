@@ -3,7 +3,16 @@ library ieee;
    use ieee.numeric_std.all;
 
 entity pll is
-  generic(N : natural := 64);
+  generic(
+    N            : natural := 64;
+    b_coef       : integer := -63;
+    g_coef       : natural := 16;
+    g_shift      : natural := 3;
+    helper_b     : integer := -56;
+    helper_g     : natural := 64;
+    helper_shift : natural := 4;
+    stage_delay  : time    := 125 ps
+  );
   port(
      clk_ref, reset : in std_logic;
      clk_out : out std_logic
@@ -19,11 +28,18 @@ architecture SyncE of pll is
   signal mult : signed(25 downto 0);
   signal fcw_s : signed(29 downto 0);
   signal CNT_word_in, CNT_word_reg : unsigned(19 downto 0);
-  constant b_coef : signed(6 downto 0) := to_signed(-63, 7);
-  constant g_coef : unsigned(6 downto 0) := to_unsigned(16, 7);
+  constant b_coef_s : signed(6 downto 0) := to_signed(b_coef, 7);
+  constant g_coef_u : unsigned(6 downto 0) := to_unsigned(g_coef, 7);
+  constant modifier : natural := 458752;
 begin
   phase_detect : entity work.ddmtd
-    generic map(N => N)
+    generic map(
+      N            => N,
+      helper_b     => helper_b,
+      helper_g     => helper_g,
+      helper_shift => helper_shift,
+      stage_delay  => stage_delay
+    )
     port map(
       clk_ref     => clk_ref,
       dco_clk     => dco_clk,
@@ -35,7 +51,10 @@ begin
     );
 
   dco : entity work.ringDCO
-    generic map(cnt_input => 16)
+    generic map(
+      cnt_input   => 16,
+      stage_delay => stage_delay
+    )
     port map(
       delay_adj => "00",
       CNT_int   => cnt_word(19 downto 16),
@@ -55,7 +74,7 @@ begin
     if(pll_rst = '0') then
       transfer_reg1 <= (others=>'0');
       transfer_reg2 <= (others=>'0');
-      CNT_word_reg  <= to_unsigned(458752, 20);
+      CNT_word_reg  <= to_unsigned(modifier, 20);
       toggle <= '0';
     elsif(rising_edge(pll_clk_out)) then
       if(error_valid = '1') then
@@ -67,10 +86,10 @@ begin
     end if;
   end process;
 
-  transfer_func_out <= resize(shift_right((transfer_reg2 * b_coef), 6), 18) + resize(transfer_reg1, 18);
+  transfer_func_out <= resize(shift_right((transfer_reg2 * b_coef_s), 6), 18) + resize(transfer_reg1, 18);
 
-  mult <= transfer_func_out * signed('0' & g_coef);
-  fcw_s <= shift_left(resize(mult, 30), 3) + to_signed(458752, 30);
+  mult <= transfer_func_out * signed('0' & g_coef_u);
+  fcw_s <= shift_left(resize(mult, 30), g_shift) + to_signed(modifier, 30);
 
   CNT_word_in <= (others=>'0') when (fcw_s < 0)    else
                  (others=>'1') when (fcw_s > 1048575) else

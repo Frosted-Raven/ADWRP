@@ -3,7 +3,13 @@ library ieee;
    use ieee.numeric_std.all;
 
 entity microPll is
-   generic(N : natural := 64);
+   generic(
+     N           : natural := 64;
+     b_coef      : integer := -56;
+     g_coef      : natural := 64;
+     g_shift     : natural := 4;
+     stage_delay : time    := 125 ps
+   );
    port (
     clk_ref, reset : in  std_logic;
     clk_out : out std_logic
@@ -74,19 +80,23 @@ begin
 
 
   micro_pfd : entity work.pfd
+    generic map(g_shift => g_shift)
     port map(
       clk_ref  => ref_div,
       clk_div  => div_clk,
       clk_dco  => dco_clk,
       reset    => dco_rst,
-      b_coef   => to_signed(-56,7),
-      g_coef   => to_unsigned(64,7),
+      b_coef   => to_signed(b_coef,7),
+      g_coef   => to_unsigned(g_coef,7),
       CNT_word => cnt_word,
       CNT_tog  => cnt_tog
     );
 
   dco : entity work.ringDCO
-    generic map(cnt_input => 7)
+    generic map(
+      cnt_input   => 7,
+      stage_delay => stage_delay
+    )
     port map(
       delay_adj => "00",
       CNT_int   => cnt_word(10 downto 7),

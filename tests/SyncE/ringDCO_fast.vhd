@@ -1,10 +1,10 @@
 -- Fast behavioral model of ringDCO for simulation
 library ieee; use ieee.std_logic_1164.all; use ieee.numeric_std.all; use ieee.math_real.all;
 architecture fast of ringDCO is
-  signal code : real := 8.0;
+  signal code : real := 7.0;
 begin
   process(ctrl_tog, reset) begin
-    if reset = '0' then code <= 8.0;
+    if reset = '0' then code <= 7.0;
     elsif ctrl_tog'event then
       code <= real(to_integer(CNT_int)) + real(to_integer(unsigned(CNT_frac))) / 2.0**cnt_input;
     end if;

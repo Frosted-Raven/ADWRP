@@ -3,6 +3,7 @@ library IEEE;
    use IEEE.numeric_std.all;
 
 entity pfd is
+   generic(g_shift : natural := 4);
    port (
     clk_ref  : in std_logic;
     clk_div  : in std_logic;
@@ -28,6 +29,7 @@ architecture SyncE of pfd is
   signal mult : signed(24 downto 0);
   signal fcw_s : signed(15 downto 0);
   signal CNT_word_in, CNT_word_reg : unsigned(10 downto 0);
+  constant start: natural := 1024;
 begin
 
 -- PFD Section
@@ -88,7 +90,7 @@ begin
   if(reset = '0') then
     transfer_reg1 <= (others => '0');
     transfer_reg2 <= (others => '0');
-    CNT_word_reg <= to_unsigned(1024, 11);
+    CNT_word_reg <= to_unsigned(start, 11);
     toggle <= '0';
   elsif(rising_edge(clk_dco)) then
     if(strobe = '1') then
@@ -107,7 +109,7 @@ transfer_func_in <= to_signed(65535,17)  when ((resize(transfer_reg1, 18)+reg2) 
 transfer_func_out <= resize(shift_right((transfer_reg2 * b_coef), 6), 17) + resize(transfer_reg1, 17);
 
 mult <= transfer_func_out * signed('0' & g_coef);
-fcw_s <= resize(shift_right(mult, 4), 16) + to_signed(1024, 16);
+fcw_s <= resize(shift_right(mult, g_shift), 16) + to_signed(start, 16);
 
 CNT_word_in <= "00000000000" when (fcw_s < 0)    else
                "11111111111" when (fcw_s > 2047) else

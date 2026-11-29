@@ -3,7 +3,13 @@ library ieee;
    use ieee.numeric_std.all;
 
 entity ddmtd is
-  generic(N : natural := 64);
+  generic(
+    N            : natural := 64;
+    helper_b     : integer := -56;
+    helper_g     : natural := 64;
+    helper_shift : natural := 4;
+    stage_delay  : time    := 125 ps
+  );
   port(
     clk_ref, dco_clk, reset : in std_logic;
     error_valid, pll_clk_out, pll_rst_out : out std_logic;
@@ -22,7 +28,13 @@ architecture SyncE of ddmtd is
 begin
 
   helper_pll : entity work.microPll
-    generic map(N=>N)
+    generic map(
+      N           => N,
+      b_coef      => helper_b,
+      g_coef      => helper_g,
+      g_shift     => helper_shift,
+      stage_delay => stage_delay
+    )
     port map(
       clk_ref => clk_ref,
       reset   => reset,
