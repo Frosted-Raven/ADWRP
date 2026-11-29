@@ -14,25 +14,28 @@ entity pll is
     helper_delay : time    := 125 ps;
     main_delay   : time    := 125 ps;
     seed_bias    : natural := 8500;
-    lck_thresh   : natural := 16
+    lck_thresh   : natural := 16;
+    hold_k       : natural := 6
   );
   port(
      clk_ref, reset : in std_logic;
-     clk_out, is_locked, ref_flag : out std_logic
+     clk_out, is_locked, ref_flag, holdover : out std_logic
   );
 end pll;
 
 architecture SyncE of pll is
-  signal dco_clk, cnt_tog, toggle, lock,  h_lock_flg, h_lock_d : std_logic;
+  signal dco_clk, cnt_tog, toggle, lock,  h_lock_flg : std_logic;
+  signal seeded, hold, ref_lost : std_logic;
   signal pll_clk_out, pll_rst, error_valid : std_logic;
-  signal time_diff : signed(17 downto 0);
+  signal time_diff, phase_off, phase_err : signed(17 downto 0);
   signal transfer_reg1, transfer_reg2, transfer_func_in, transfer_func_out : signed(17 downto 0);
   signal cnt_word : unsigned(19 downto 0);
   signal mult : signed(25 downto 0);
   signal fcw_s : signed(29 downto 0);
   signal CNT_word_in, CNT_word_reg : unsigned(19 downto 0);
   signal seed_data : unsigned(10 downto 0);
-  signal modifier, seed_calc : unsigned(19 downto 0);
+  signal modifier, seed_calc, avg : unsigned(19 downto 0);
+  signal avg_acc : unsigned(19 + hold_k downto 0);
   signal lock_state : integer range 0 to 64;
   constant b_coef_s : signed(6 downto 0) := to_signed(b_coef, 7);
   constant g_coef_u : unsigned(6 downto 0) := to_unsigned(g_coef, 7);
@@ -56,7 +59,7 @@ begin
       pll_clk_out => pll_clk_out,
       pll_rst_out => pll_rst,
       lock_flg    => h_lock_flg,
-      ref_flag    => ref_flag,
+      ref_flag    => ref_lost,
       seed_data   => seed_data
     );
 
@@ -75,9 +78,11 @@ begin
     );
 
 -- L(z) function to filter time_diff to cnt_word
-  transfer_func_in <= to_signed(131071, 18) when ((resize(transfer_reg1, 19)+time_diff) > 131071) else
-                      to_signed(-131072,18) when ((resize(transfer_reg1, 19)+time_diff) <-131072) else
-                      resize(time_diff + transfer_reg1, 18);
+  phase_err <= time_diff - phase_off;
+
+  transfer_func_in <= to_signed(131071, 18) when ((resize(transfer_reg1, 19)+phase_err) > 131071) else
+                      to_signed(-131072,18) when ((resize(transfer_reg1, 19)+phase_err) <-131072) else
+                      resize(phase_err + transfer_reg1, 18);
 
   process(pll_clk_out, pll_rst)
   begin
@@ -88,27 +93,42 @@ begin
       toggle <= '0';
       lock <= '0';
       lock_state <= 0;
-      h_lock_d <= '0';
       modifier <= to_unsigned(start, 20);
+      avg_acc <= shift_left(to_unsigned(start, 20 + hold_k), hold_k);
+      seeded <= '0';
+      hold <= '0';
+      phase_off <= (others=>'0');
     elsif(rising_edge(pll_clk_out)) then
-      h_lock_d <= h_lock_flg;
-      if(h_lock_flg = '0') then
-        transfer_reg1 <= (others=>'0');
-        transfer_reg2 <= (others=>'0');
-        CNT_word_reg <= to_unsigned(start, 20);
+      if(seeded = '0') then
+        if(h_lock_flg = '1') then
+          modifier <= seed_calc;
+          CNT_word_reg <= seed_calc;
+          avg_acc <= shift_left(resize(seed_calc, 20 + hold_k), hold_k);
+          toggle <= not toggle;
+          seeded <= '1';
+        end if;
+      elsif(ref_lost = '1' or h_lock_flg = '0') then
+        if(hold = '0') then
+          CNT_word_reg <= avg;
+          toggle <= not toggle;
+          hold <= '1';
+        end if;
         lock <= '0';
         lock_state <= 0;
-      elsif(h_lock_d = '0') then
-        modifier <= seed_calc;
-        CNT_word_reg <= seed_calc;
-        toggle <= not toggle;
+      elsif(hold = '1') then
+        phase_off <= time_diff;
+        modifier <= avg;
+        transfer_reg1 <= (others=>'0');
+        transfer_reg2 <= (others=>'0');
+        hold <= '0';
       elsif(error_valid = '1') then
          transfer_reg2 <= transfer_reg1;
          transfer_reg1 <= transfer_func_in;
          CNT_word_reg <= CNT_word_in;
+         avg_acc <= avg_acc - shift_right(avg_acc, hold_k) + resize(CNT_word_in, 20 + hold_k);
          toggle <= not toggle;
 
-         if(abs(time_diff) <= lck_thresh) then
+         if(abs(phase_err) <= lck_thresh) then
            if(lock_state = 64) then
              lock <= '1';
            else
@@ -138,5 +158,8 @@ begin
   cnt_word <= CNT_word_reg;
   cnt_tog  <= toggle;
   clk_out <= dco_clk;
+  avg <= avg_acc(19 + hold_k downto hold_k);
   is_locked <= lock;
+  ref_flag <= ref_lost;
+  holdover <= hold;
 end SyncE;

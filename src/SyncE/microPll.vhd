@@ -11,7 +11,7 @@ entity microPll is
      stage_delay : time    := 125 ps
    );
    port (
-    clk_ref, reset : in  std_logic;
+    clk_ref, reset, ref_lost : in  std_logic;
     clk_out, lock_flg : out std_logic;
     seed_data : out unsigned(10 downto 0)
    );
@@ -19,7 +19,7 @@ end microPll;
 
 architecture SyncE of microPll is
   signal dco_clk, div_clk, cnt_tog, ref_div : std_logic;
-  signal dco_rst, ref_rst, is_locked : std_logic;
+  signal dco_rst, ref_rst, is_locked, ref_pulse : std_logic;
   signal cnt_word : unsigned(10 downto 0);
   signal div_cnt : natural range 0 to N-1 := 0;
   signal ref_cnt : natural range 0 to N   := 0;
@@ -44,8 +44,11 @@ begin
     if (dco_rst = '0') then
       div_cnt <= 0;
       div_clk <= '0';
+
     elsif (rising_edge(dco_clk)) then
-      if (div_cnt = (N-1)) then
+      if ((ref_lost = '1') and (is_locked = '1') and (ref_pulse = '1')) then
+        div_cnt <= 0;
+      elsif (div_cnt = (N-1)) then
         div_cnt <= 0;
       else
         div_cnt <= div_cnt + 1;
@@ -56,6 +59,7 @@ begin
       else
         div_clk <= '0';
       end if;
+
     end if;
   end process;
 
@@ -64,6 +68,7 @@ begin
     if (ref_rst = '0') then
       ref_cnt <= 0;
       ref_div <= '0';
+
     elsif(rising_edge(clk_ref)) then
       if(ref_cnt = N) then
         ref_cnt <= 0;
@@ -76,6 +81,7 @@ begin
       else
         ref_div <= '0';
       end if;
+
     end if;
   end process;
 
@@ -87,11 +93,13 @@ begin
       clk_div  => div_clk,
       clk_dco  => dco_clk,
       reset    => dco_rst,
+      ref_lost => ref_lost,
       b_coef   => to_signed(b_coef,7),
       g_coef   => to_unsigned(g_coef,7),
       CNT_word => cnt_word,
       CNT_tog  => cnt_tog,
-      lock_flg => is_locked
+      lock_flg => is_locked,
+      ref_pulse=> ref_pulse
     );
 
   dco : entity work.ringDCO

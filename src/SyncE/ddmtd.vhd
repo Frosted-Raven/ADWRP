@@ -46,6 +46,7 @@ begin
     port map(
       clk_ref  => clk_ref,
       reset    => reset,
+      ref_lost => ref_flag,
       clk_out  => pll_clk,
       lock_flg => is_locked,
       seed_data=> seed_data
@@ -97,8 +98,10 @@ begin
       d2 <= degreg2;
       valid <= degreg2 and not d2;
 
-
-      if(valid = '1') then
+      if(lost_ref = '1') then
+        phase_prv <= phase;
+        cycles <= 0;
+      elsif(valid = '1') then
         phase_prv <= phase;
         cycles <= cycles_in;
       end if;

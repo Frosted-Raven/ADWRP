@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 KEYS = {
     "helper": ("helper_b", "helper_g", "helper_shift"),
     "main": ("b_coef", "g_coef", "g_shift"),
+    "holdover": ("b_coef", "g_coef", "g_shift"),
 }
 PREFIX = {"helper": "h_", "main": "m_"}
 SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "SyncE", "mainPll.vhd")
@@ -38,10 +39,16 @@ def add_scenario_args(ap):
     ap.add_argument("--lock-thr", type=int, default=8, help="main lock window in time_diff LSB")
     ap.add_argument("--helper-thr", type=int, default=2, help="helper lock window in DCO cycles")
     ap.add_argument("--jobs", type=int, default=os.cpu_count())
+    ap.add_argument("--drop-us", type=int, default=300, help="holdover test: reference dropout start")
+    ap.add_argument("--drop-len-us", type=int, default=20, help="holdover test: dropout length, 0 skips the test")
+    ap.add_argument("--detect-max", type=float, default=2.0, help="holdover pass: max us to enter holdover")
+    ap.add_argument("--drift-max", type=float, default=100.0, help="holdover pass: max |ppm| drift during holdover")
+    ap.add_argument("--step-max", type=float, default=50.0, help="holdover pass: max |ppm| step when the reference returns")
+    ap.add_argument("--relock-max", type=float, default=100.0, help="holdover pass: max us to relock after return")
 
 
 def scenarios(args, stage):
-    mism = [0] if stage == "helper" else args.mismatch
+    mism = args.mismatch if stage == "main" else [0]
     return list(itertools.product(args.ppm, args.stage_fs, mism))
 
 
@@ -53,6 +60,10 @@ def header(args, title):
           f" (+ = main ring slower)")
     print(f"  pass: helper locks with |phase| <= {args.helper_thr} DCO cycles;"
           f" main has no cycle slips and |freq error| <= {args.ppm_tol:g} ppm")
+    if args.drop_len_us > 0:
+        print(f"  holdover: reference off at {args.drop_us} us for {args.drop_len_us} us; pass if holdover within"
+              f" {args.detect_max:g} us, |drift| <= {args.drift_max:g} ppm, |step| <= {args.step_max:g} ppm,"
+              f" relock within {args.relock_max:g} us")
 
 
 def run(workdir, gens):
@@ -71,6 +82,9 @@ def passed(res, stage, args):
         return False
     if stage == "helper":
         return res["h_lock_us"] >= 0 and res["h_peak"] <= args.helper_thr
+    if stage == "holdover":
+        return (0 <= res["d_detect_us"] <= args.detect_max and abs(res["d_drift_ppm"]) <= args.drift_max
+                and abs(res["d_step_ppm"]) <= args.step_max and 0 <= res["d_relock_us"] <= args.relock_max)
     return res["m_rms"] >= 0 and res["m_slips"] == 0 and abs(res["m_ppm"]) <= args.ppm_tol
 
 
@@ -81,6 +95,14 @@ def reason(res, stage, args):
         return "."
     if stage == "helper":
         return "L" if res["h_lock_us"] < 0 else "P"
+    if stage == "holdover":
+        if not 0 <= res["d_detect_us"] <= args.detect_max:
+            return "D"
+        if abs(res["d_drift_ppm"]) > args.drift_max:
+            return "H"
+        if abs(res["d_step_ppm"]) > args.step_max:
+            return "J"
+        return "R"
     if res["m_rms"] < 0:
         return "N"
     return "S" if res["m_slips"] > 0 else "F"
@@ -95,6 +117,8 @@ def sweep(workdir, stage, cands, scns, fixed, args, title, name):
             gens = {"Tref_fs": round(args.tref_fs * (1 + ppm / 1e6) / 2) * 2, "stage_fs": stage_fs,
                     "mismatch_ppm": mismatch, "sim_us": args.sim_us,
                     "lock_thr": args.lock_thr, "helper_thr": args.helper_thr}
+            if stage == "holdover":
+                gens.update({"drop_us": args.drop_us, "drop_len_us": args.drop_len_us})
             gens.update(zip(keys, cand))
             gens.update(fixed)
             jobs.append((cand, scn, gens))
@@ -150,6 +174,7 @@ def grid(cand, rows, stage, args, title):
 
 
 def legend(stage):
-    detail = ("L no lock  P phase over limit" if stage == "helper" else
-              "N no updates (outside DDMTD window)  S cycle slips  F frequency error")
+    detail = {"helper": "L no lock  P phase over limit",
+              "main": "N no updates (outside DDMTD window)  S cycle slips  F frequency error",
+              "holdover": "D holdover late or missing  H drift too large  J step on return  R slow or no relock"}[stage]
     print(f"  legend: . pass  {detail}  ? sim failed")

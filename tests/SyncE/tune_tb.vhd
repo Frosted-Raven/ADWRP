@@ -18,14 +18,21 @@ entity tune_tb is
     sim_us       : natural := 500;
     lock_thr     : natural := 4;
     helper_thr   : natural := 2;
-    lock_cnt     : natural := 64);
+    lock_cnt     : natural := 64;
+    drop_us      : natural := 0;
+    drop_len_us  : natural := 0);
 end;
 
 architecture t of tune_tb is
   constant t_end : time := sim_us * 1 us;
   constant t_win : time := t_end - t_end/4;
 
-  signal ref, o, rst : std_logic := '0';
+  constant t_drop : time := drop_us * 1 us;
+  constant t_back : time := (drop_us + drop_len_us) * 1 us;
+
+  signal ref, ref_gen, o, rst, lck, lost, hold : std_logic := '0';
+  signal d_detect, d_relock : real := -1.0;
+  signal d_drift, d_step : real := 0.0;
   signal m_lock, m_rms, m_peak, m_slips : real := -1.0;
   signal h_lock, h_rms, h_peak : real := -1.0;
   signal m_ppm, h_ppm : real := 0.0;
@@ -45,10 +52,14 @@ begin
     port map(
       clk_ref=>ref,
       reset=>rst,
-      clk_out=>o);
+      clk_out=>o,
+      is_locked=>lck,
+      ref_flag=>lost,
+      holdover=>hold);
 
   rst <= '1' after 20 ns;
-  ref <= not ref after (Tref_fs/2) * 1 fs;
+  ref_gen <= not ref_gen after (Tref_fs/2) * 1 fs;
+  ref <= '0' when (drop_len_us > 0 and now >= t_drop and now < t_back) else ref_gen;
 
   process
     alias ev   is <<signal dut.error_valid : std_logic>>;
@@ -145,6 +156,45 @@ begin
     wait;
   end process;
 
+  process
+    variable t0, t_before, t_during, t_after : real;
+    variable cnt : natural;
+  begin
+    if(drop_len_us = 0) then wait; end if;
+    wait for t_drop - 40 us;
+    wait until rising_edge(o);
+    t0 := real(now / 1 ps);
+    cnt := 0;
+    while now < t_drop loop
+      wait until rising_edge(o);
+      cnt := cnt + 1;
+    end loop;
+    t_before := (real(now / 1 ps) - t0) * 1000.0 / real(cnt);
+    wait until hold = '1' for 50 us;
+    if(hold = '1') then d_detect <= real((now - t_drop) / 1 ns) / 1000.0; end if;
+    if(now < t_drop + 2 us) then wait for t_drop + 2 us - now; end if;
+    wait until rising_edge(o);
+    t0 := real(now / 1 ps);
+    cnt := 0;
+    while now < t_back loop
+      wait until rising_edge(o);
+      cnt := cnt + 1;
+    end loop;
+    t_during := (real(now / 1 ps) - t0) * 1000.0 / real(cnt);
+    t0 := real(now / 1 ps);
+    cnt := 0;
+    while now < t_back + 10 us loop
+      wait until rising_edge(o);
+      cnt := cnt + 1;
+    end loop;
+    t_after := (real(now / 1 ps) - t0) * 1000.0 / real(cnt);
+    d_drift <= (t_during - t_before) / t_before * 1.0e6;
+    d_step  <= (t_after - t_during) / t_during * 1.0e6;
+    if(lck = '0' and now < t_end) then wait until lck = '1' for t_end - now; end if;
+    if(lck = '1') then d_relock <= real((now - t_back) / 1 ns) / 1000.0; end if;
+    wait;
+  end process;
+
   process begin
     wait for t_end + 2 us;
     report "RESULT"
@@ -156,7 +206,11 @@ begin
       & " h_lock_us=" & real'image(h_lock)
       & " h_rms=" & real'image(h_rms)
       & " h_peak=" & real'image(h_peak)
-      & " h_ppm=" & real'image(h_ppm);
+      & " h_ppm=" & real'image(h_ppm)
+      & " d_detect_us=" & real'image(d_detect)
+      & " d_drift_ppm=" & real'image(d_drift)
+      & " d_step_ppm=" & real'image(d_step)
+      & " d_relock_us=" & real'image(d_relock);
     std.env.finish;
   end process;
 end;

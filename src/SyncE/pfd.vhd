@@ -11,15 +11,16 @@ entity pfd is
     clk_div  : in std_logic;
     clk_dco  : in std_logic;
     reset    : in std_logic;
+    ref_lost : in std_logic;
     b_coef   : in signed(6 downto 0);
     g_coef   : in unsigned(6 downto 0);
     CNT_word : out unsigned(10 downto 0);
-    CNT_tog, lock_flg : out std_logic
+    CNT_tog, lock_flg, ref_pulse : out std_logic
    );
 end pfd;
 
 architecture SyncE of pfd is
-  signal Qref, Qdiv, toggle : std_logic;
+  signal Qref, Qdiv, toggle, locked : std_logic;
   signal ref_s : std_logic_vector(2 downto 0);
   signal div_d, ref_edge, div_edge, done, strobe : std_logic;
   signal Qre_vec, Qdi_vec : std_logic_vector(1 downto 0);
@@ -66,10 +67,14 @@ begin
      reg2 <= (others => '0');
      strobe <= '0';
      lock_status <= 0;
-     lock_flg <= '0';
+     locked <= '0';
    elsif(rising_edge(clk_dco)) then
-     strobe <= done;
-     if(done = '1') then
+     strobe <= done and not (ref_lost and locked);
+     if(ref_lost = '1' and locked = '1') then
+       Qref <= '0';
+       Qdiv <= '0';
+       reg1 <= (others=>'0');
+     elsif(done = '1') then
        Qref <= '0';
        Qdiv <= '0';
        reg1 <= (others => '0');
@@ -77,12 +82,12 @@ begin
 
        if(abs(reg2in) <= lck_thresh) then
          if(lock_status = 64) then
-           lock_flg <= '1';
+           locked <= '1';
          else
            lock_status <= lock_status + 1;
          end if;
        else
-         lock_flg <= '0';
+         locked <= '0';
          lock_status <= 0;
        end if;
      else
@@ -134,5 +139,6 @@ CNT_word_in <= "00000000000" when (fcw_s < 0)    else
 -- Output
 CNT_word <= CNT_word_reg;
 CNT_tog <= toggle;
-
+lock_flg <= locked;
+ref_pulse <= ref_edge;
 end SyncE;
