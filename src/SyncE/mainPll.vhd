@@ -5,8 +5,8 @@ library ieee;
 entity pll is
   generic(
     N            : natural := 64;
-    b_coef       : integer := -63;
-    g_coef       : natural := 8;
+    b_coef       : integer := -62;
+    g_coef       : natural := 16;
     g_shift      : natural := 3;
     helper_b     : integer := -56;
     helper_g     : natural := 64;
