@@ -2,6 +2,7 @@ import argparse
 import csv
 import itertools
 import os
+import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -10,7 +11,18 @@ KEYS = {
     "helper": ("helper_b", "helper_g", "helper_shift"),
     "main": ("b_coef", "g_coef", "g_shift"),
 }
-CURRENT = {"helper": (-56, 64, 4), "main": (-63, 16, 3)}
+
+
+SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "SyncE", "mainPll.vhd")
+
+
+def defaults(path):
+    text = open(path).read()
+    found = dict(re.findall(r"(\w+)\s*:\s*(?:integer|natural)\s*:=\s*(-?\d+)", text))
+    return {stage: tuple(int(found[k]) for k in keys) for stage, keys in KEYS.items()}
+
+
+CURRENT = defaults(SOURCE)
 GRID = {
     "helper": ([-60, -56, -52, -48], [32, 48, 64, 96], [4]),
     "main": ([-63, -62, -60, -56], [8, 16, 24, 32], [3]),
