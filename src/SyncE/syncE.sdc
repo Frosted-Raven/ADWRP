@@ -13,4 +13,6 @@ set_clock_groups -asynchronous \
 
 set_false_path -from [get_ports {reset}]
 
+set_net_delay -max 2.000 -from [get_registers {pll|freq_count|gray[*] pll|freq_count|bin_cnt[*]}] -to [get_registers {pll|freq_count|gray_s1[*]}]
+
 derive_clock_uncertainty

@@ -17,6 +17,7 @@ begin
     port map(
       clk_ref=>ref,
       reset=>rst,
+      ref_lost=>'0',
       clk_out=>o);
 
   rst <= '1' after 20 ns;
