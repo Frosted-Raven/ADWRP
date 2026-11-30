@@ -15,11 +15,14 @@ entity pll is
     main_delay   : time    := 575 ps;
     seed_bias    : natural := 0;
     lck_thresh   : natural := 16;
+    unlck_thresh : natural := 32;
     hold_k       : natural := 6
   );
   port(
      clk_ref, reset : in std_logic;
-     clk_out, is_locked, ref_flag, holdover : out std_logic
+     phase_tgt : in signed(17 downto 0) := (others=>'0');
+     phase_req : in std_logic := '0';
+     clk_out, is_locked, ref_flag, holdover, phase_ack : out std_logic
   );
 end pll;
 
@@ -55,6 +58,9 @@ architecture SyncE of pll is
   signal acq_calc : signed(23 downto 0);
   signal acq_next : unsigned(19 downto 0);
   signal acq_good : integer range 0 to acq_hits;
+  signal phase_cur, phase_h : signed(17 downto 0);
+  signal req_s : std_logic_vector(2 downto 0);
+  signal ack, loaded : std_logic;
 
 begin
   phase_detect : entity work.ddmtd
@@ -142,6 +148,11 @@ begin
       acq_good <= 0;
       f_valid_d <= '0';
       f_err_r <= (others=>'0');
+      phase_cur <= (others=>'0');
+      phase_h <= (others=>'0');
+      req_s <= (others=>'0');
+      ack <= '0';
+      loaded <= '0';
     elsif(rising_edge(pll_clk_out)) then
       phase_err_r <= phase_err;
       func_out_r <= transfer_func_out;
@@ -152,6 +163,14 @@ begin
       avg_upd <= '0';
       f_err_r <= f_err;
       f_valid_d <= f_valid;
+      req_s <= req_s(1 downto 0) & phase_req;
+      if(loaded = '0' and req_s(2) /= ack) then
+        phase_h <= phase_tgt;
+        loaded <= '1';
+      elsif(loaded = '1' and phase_cur = phase_h) then
+        ack <= req_s(2);
+        loaded <= '0';
+      end if;
       if(avg_upd = '1') then
         avg_acc <= avg_acc - shift_right(avg_acc, hold_k) + resize(CNT_word_reg, 20 + hold_k);
       end if;
@@ -204,6 +223,13 @@ begin
          avg_upd <= '1';
          toggle <= not toggle;
          pipe_ok <= (others=>'0');
+         if(phase_cur < phase_h) then
+           phase_cur <= phase_cur + 1;
+           phase_off <= phase_off + 1;
+         elsif(phase_cur > phase_h) then
+           phase_cur <= phase_cur - 1;
+           phase_off <= phase_off - 1;
+         end if;
 
          if(abs(phase_err_r) <= lck_thresh) then
            if(lock_state = 64) then
@@ -211,7 +237,7 @@ begin
            else
              lock_state <= lock_state + 1;
            end if;
-         else
+         elsif(lock = '0' or abs(phase_err_r) > unlck_thresh) then
            lock <= '0';
            lock_state <= 0;
          end if;
@@ -240,4 +266,5 @@ begin
   is_locked <= lock;
   ref_flag <= ref_lost;
   holdover <= hold;
+  phase_ack <= ack;
 end SyncE;

@@ -34,6 +34,7 @@ architecture t of tune_tb is
   signal d_detect, d_relock : real := -1.0;
   signal d_drift, d_step : real := 0.0;
   signal m_lock, m_rms, m_peak, m_slips : real := -1.0;
+  signal m_drops : real := -1.0;
   signal h_lock, h_rms, h_peak : real := -1.0;
   signal m_ppm, h_ppm : real := 0.0;
 
@@ -63,7 +64,7 @@ begin
 
   process
     alias ev   is <<signal dut.error_valid : std_logic>>;
-    alias diff is <<signal dut.time_diff : signed(17 downto 0)>>;
+    alias diff is <<signal dut.phase_err_r : signed(17 downto 0)>>;
     alias pclk is <<signal dut.pll_clk_out : std_logic>>;
     variable d, prev, streak, cnt, slips, peak : integer := 0;
     variable start : time := 0 ns;
@@ -157,6 +158,23 @@ begin
   end process;
 
   process
+    variable drops : natural := 0;
+  begin
+    wait for t_win;
+    if(lck = '0') then drops := 1; end if;
+    while now < t_end loop
+      if(lck = '0') then
+        wait until lck = '1' for t_end - now;
+      else
+        wait until lck = '0' for t_end - now;
+        if(lck = '0' and now < t_end) then drops := drops + 1; end if;
+      end if;
+    end loop;
+    m_drops <= real(drops);
+    wait;
+  end process;
+
+  process
     variable t0, t_before, t_during, t_after : real;
     variable cnt : natural;
   begin
@@ -203,6 +221,7 @@ begin
       & " m_peak=" & real'image(m_peak)
       & " m_slips=" & real'image(m_slips)
       & " m_ppm=" & real'image(m_ppm)
+      & " m_drops=" & real'image(m_drops)
       & " h_lock_us=" & real'image(h_lock)
       & " h_rms=" & real'image(h_rms)
       & " h_peak=" & real'image(h_peak)

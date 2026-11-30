@@ -36,7 +36,7 @@ def add_scenario_args(ap):
     ap.add_argument("--tref-fs", type=int, default=8000000)
     ap.add_argument("--sim-us", type=int, default=500)
     ap.add_argument("--ppm-tol", type=float, default=100.0, help="main loop residual frequency error limit")
-    ap.add_argument("--lock-thr", type=int, default=8, help="main lock window in time_diff LSB")
+    ap.add_argument("--lock-thr", type=int, default=8, help="main lock window in phase error LSB")
     ap.add_argument("--helper-thr", type=int, default=2, help="helper lock window in DCO cycles")
     ap.add_argument("--jobs", type=int, default=os.cpu_count())
     ap.add_argument("--drop-us", type=int, default=300, help="holdover test: reference dropout start")
@@ -59,7 +59,7 @@ def header(args, title):
     print(f"  main loop also: main ring offset from helper ring {', '.join(f'{m / 1e4:+g}' for m in args.mismatch)} %"
           f" (+ = main ring slower)")
     print(f"  pass: helper locks with |phase| <= {args.helper_thr} DCO cycles;"
-          f" main has no cycle slips and |freq error| <= {args.ppm_tol:g} ppm")
+          f" main has no cycle slips, |freq error| <= {args.ppm_tol:g} ppm and is_locked holds through the last quarter")
     if args.drop_len_us > 0:
         print(f"  holdover: reference off at {args.drop_us} us for {args.drop_len_us} us; pass if holdover within"
               f" {args.detect_max:g} us, |drift| <= {args.drift_max:g} ppm, |step| <= {args.step_max:g} ppm,"
@@ -85,7 +85,8 @@ def passed(res, stage, args):
     if stage == "holdover":
         return (0 <= res["d_detect_us"] <= args.detect_max and abs(res["d_drift_ppm"]) <= args.drift_max
                 and abs(res["d_step_ppm"]) <= args.step_max and 0 <= res["d_relock_us"] <= args.relock_max)
-    return res["m_rms"] >= 0 and res["m_slips"] == 0 and abs(res["m_ppm"]) <= args.ppm_tol
+    return (res["m_rms"] >= 0 and res["m_slips"] == 0 and abs(res["m_ppm"]) <= args.ppm_tol
+            and res["m_drops"] == 0)
 
 
 def reason(res, stage, args):
@@ -105,7 +106,9 @@ def reason(res, stage, args):
         return "R"
     if res["m_rms"] < 0:
         return "N"
-    return "S" if res["m_slips"] > 0 else "F"
+    if res["m_slips"] > 0:
+        return "S"
+    return "F" if abs(res["m_ppm"]) > args.ppm_tol else "U"
 
 
 def sweep(workdir, stage, cands, scns, fixed, args, title, name):
@@ -175,6 +178,6 @@ def grid(cand, rows, stage, args, title):
 
 def legend(stage):
     detail = {"helper": "L no lock  P phase over limit",
-              "main": "N no updates (outside DDMTD window)  S cycle slips  F frequency error",
+              "main": "N no updates (outside DDMTD window)  S cycle slips  F frequency error  U lock drops",
               "holdover": "D holdover late or missing  H drift too large  J step on return  R slow or no relock"}[stage]
     print(f"  legend: . pass  {detail}  ? sim failed")

@@ -1,6 +1,8 @@
 GHDL      = ghdl
 SYNCE_DIR = src/SyncE
 SYNCE_TB  = tests/SyncE
+CORE_DIR  = src/WRCore
+CORE_TB   = tests/WRCore
 
 COMMON = $(SYNCE_DIR)/resetSync.vhd
 
@@ -15,11 +17,18 @@ SYNCE = $(addprefix $(SYNCE_DIR)/,\
 ifdef REAL
 	MODE = real
 	DCO  = $(SYNCE_DIR)/ringDCO.vhd
+	TOL  = 375
 else
 	MODE = fast
+	TOL  = 150
 	DCO  = $(SYNCE_DIR)/ringDCO.vhd \
 		   $(SYNCE_TB)/ringDCO_fast.vhd
 endif
+
+CORE = src/WRPTP/local_clock.vhd \
+       src/WRPTP/ptp_calculator.vhd \
+       $(CORE_DIR)/offsetSplit.vhd \
+       $(CORE_DIR)/wrCore.vhd
 
 BUILD = build/$(MODE)
 
@@ -29,16 +38,21 @@ QUARTUS_PRJ  = $(SYNCE_DIR)
 PROBE_PRJ    = src/Probe
 FLAGS = --std=08 --workdir=$(BUILD)
 
-.PHONY: compile clean tune range_test ring_delay carry_probe carry_delay carry_ring
+.PHONY: compile link clean tune range_test ring_delay carry_probe carry_delay carry_ring
 
 compile:
 	mkdir -p $(BUILD)
-	$(GHDL) -a $(FLAGS) $(COMMON) $(DCO) $(SYNCE)
+	$(GHDL) -a $(FLAGS) $(COMMON) $(DCO) $(SYNCE) $(CORE)
 
 run-%: compile
 	$(GHDL) -a $(FLAGS) $(SYNCE_TB)/$*.vhd
 	$(GHDL) -e $(FLAGS) $*
 	$(GHDL) -r $(FLAGS) $* --wave=$(BUILD)/$*.ghw
+
+link: compile
+	$(GHDL) -a $(FLAGS) $(CORE_TB)/link_tb.vhd
+	$(GHDL) -e $(FLAGS) link_tb
+	$(GHDL) -r $(FLAGS) link_tb -gtol_ps=$(TOL) --wave=$(BUILD)/link_tb.ghw
 
 tune:
 	$(MAKE) --no-print-directory compile
