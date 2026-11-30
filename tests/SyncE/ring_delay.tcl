@@ -1,9 +1,11 @@
 set select_delay [lindex $quartus(args) 0]
 set fix_len [lindex $quartus(args) 1]
-set rings [lrange $quartus(args) 2 end]
+set corner [lindex $quartus(args) 2]
+set rings [lrange $quartus(args) 3 end]
 
 project_open syncE -revision syncE
 create_timing_netlist
+if {$corner ne "-"} { set_operating_conditions $corner }
 read_sdc
 update_timing_netlist
 
@@ -38,12 +40,11 @@ proc hop {src dst} {
 
 foreach r $rings {
   set out "RING $r"
-  for {set i 0} {$i < $select_delay - 1} {incr i} { append out " t$i=[hop $r|tap\[$i\] $r|tap\[[expr $i+1]\]]" }
+  for {set i 1} {$i < $select_delay - 1} {incr i} { append out " t$i=[hop $r|tap\[$i\] $r|tap\[[expr $i+1]\]]" }
   append out " tf=[hop $r|tap\[[expr $select_delay - 1]\] $r|f_tap\[0\]]"
   for {set i 0} {$i < $fix_len - 1} {incr i} { append out " f$i=[hop $r|f_tap\[$i\] $r|f_tap\[[expr $i+1]\]]" }
   append out " fl=[hop $r|f_tap\[[expr $fix_len - 1]\] $r|lpback]"
-  append out " la=[hop $r|lpback $r|adjust]"
-  for {set k 1} {$k < $select_delay} {incr k} { append out " a$k=[hop $r|adjust $r|tap\[$k\]]" }
+  for {set k 1} {$k < $select_delay} {incr k} { append out " a$k=[hop $r|lpback $r|tap\[$k\]]" }
   puts $out
 }
 

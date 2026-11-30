@@ -14,7 +14,7 @@ def measure(args):
     tcl = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ring_delay.tcl")
     if args.sta.lower().endswith(".exe"):
         tcl = windows_path(tcl)
-    cmd = [args.sta, "-t", tcl, str(args.select_delay), str(args.fix_len)] + list(RINGS.values())
+    cmd = [args.sta, "-t", tcl, str(args.select_delay), str(args.fix_len), args.corner or "-"] + list(RINGS.values())
     proc = subprocess.run(cmd, cwd=args.project, capture_output=True, text=True)
     lines = [l for l in proc.stdout.splitlines() if l.startswith("RING ")]
     if not lines:
@@ -32,31 +32,33 @@ def measure(args):
 
 
 def periods(hops, args):
-    taps = [hops[f"t{i}"] for i in range(args.select_delay - 1)]
+    taps = {i: hops[f"t{i}"] for i in range(1, args.select_delay - 1)}
     fixed = [hops[f"f{i}"] for i in range(args.fix_len - 1)]
-    tail = [hops["tf"], hops["fl"], hops["la"]]
-    if None in taps + fixed + tail:
-        return None, taps + fixed
+    tail = [hops["tf"], hops["fl"]]
+    stages = list(taps.values()) + fixed
+    if None in stages + tail:
+        return None, stages
     loop = hops["tf"] + sum(fixed) + hops["fl"]
     out = {}
     for code in range(args.select_delay - 1):
         entry = hops.get(f"a{code + 1}")
         if entry is not None:
-            out[code] = 2 * (hops["la"] + entry + sum(taps[code + 1:]) + loop)
-    return out, taps + fixed
+            out[code] = 2 * (entry + sum(taps[i] for i in range(code + 1, args.select_delay - 1)) + loop)
+    return out, stages
 
 
 def main():
     ap = argparse.ArgumentParser(description="Measure ring DCO stage delays and frequency from the compiled Quartus project")
     ap.add_argument("--sta", required=True, help="path to quartus_sta (or quartus_sta.exe)")
     ap.add_argument("--project", required=True, help="directory holding syncE.qpf")
-    ap.add_argument("--select-delay", type=int, default=16)
-    ap.add_argument("--fix-len", type=int, default=23)
+    ap.add_argument("--select-delay", type=int, default=15)
+    ap.add_argument("--fix-len", type=int, default=3)
     ap.add_argument("--target-ns", type=float, default=8.0)
+    ap.add_argument("--corner", default="", help="timing model, e.g. 7_slow_1200mv_0c or MIN_fast_1200mv_0c (default: slow 85C)")
     args = ap.parse_args()
 
     rings = measure(args)
-    print("Ring DCO delays from the Quartus timing netlist (slow 85C model, max of rise/fall per hop: pessimistic)")
+    print(f"Ring DCO delays from the Quartus timing netlist ({args.corner or 'slow 85C'} model, max of rise/fall per hop: pessimistic)")
     table = {}
     for label, path in RINGS.items():
         hops = rings.get(path)

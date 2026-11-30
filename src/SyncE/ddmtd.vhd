@@ -8,7 +8,7 @@ entity ddmtd is
     helper_b     : integer := -56;
     helper_g     : natural := 64;
     helper_shift : natural := 4;
-    stage_delay  : time    := 125 ps;
+    stage_delay  : time    := 575 ps;
     max_cycles   : natural := 1;
     good_beats   : natural := 16
   );
@@ -27,6 +27,8 @@ architecture SyncE of ddmtd is
   signal degreg1, degreg2, d2  : std_logic;
   signal is_locked, lost_ref   : std_logic;
   signal phase, phase_prv, step: signed(17 downto 0);
+  signal phase_r, diff_now, diff_reg : signed(17 downto 0);
+  signal valid_d, valid_dd     : std_logic;
   signal deglitch1, deglitch2  : integer range (-N/16) to (N/16);
   signal tag_count, tag1, tag2 : unsigned(14 downto 0);
   signal ref_checker           : integer range 0 to good_beats;
@@ -76,6 +78,10 @@ begin
       d1 <= '0';
       d2 <= '0';
       valid <= '0';
+      valid_d <= '0';
+      valid_dd <= '0';
+      phase_r <= (others=>'0');
+      diff_reg <= (others=>'0');
       phase_prv <= (others=>'0');
       cycles <= 0;
       lost_ref <= '1';
@@ -97,12 +103,16 @@ begin
       d1 <= degreg1;
       d2 <= degreg2;
       valid <= degreg2 and not d2;
+      valid_d <= valid;
+      valid_dd <= valid_d;
+      phase_r <= phase;
+      diff_reg <= diff_now;
 
       if(lost_ref = '1') then
-        phase_prv <= phase;
+        phase_prv <= phase_r;
         cycles <= 0;
-      elsif(valid = '1') then
-        phase_prv <= phase;
+      elsif(valid_d = '1') then
+        phase_prv <= phase_r;
         cycles <= cycles_in;
       end if;
 
@@ -155,20 +165,21 @@ begin
     end if;
   end process;
 
-  error_valid <= valid;
+  error_valid <= valid_dd;
   pll_clk_out <= pll_clk;
   pll_rst_out <= pll_rst;
   diff_raw <= (to_integer(tag2)-to_integer(tag1)) mod (N);
 
   phase <= to_signed(diff_raw - N, 18) when(diff_raw >= N/2) else
            to_signed(diff_raw, 18);
-  step <= phase - phase_prv;
+  step <= phase_r - phase_prv;
 
   cycles_in <= cycles + 1 when((step<(-N/2)) and (cycles < max_cycles)) else
                cycles - 1 when((step> (N/2)) and (cycles >-max_cycles)) else
                cycles;
 
-  time_diff <= phase + to_signed(cycles_in * N, 18);
+  diff_now <= phase_r + to_signed(cycles_in * N, 18);
+  time_diff <= diff_reg;
   lock_flg <= is_locked;
   ref_flag <= lost_ref;
 end SyncE;

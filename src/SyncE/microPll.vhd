@@ -8,7 +8,7 @@ entity microPll is
      b_coef      : integer := -56;
      g_coef      : natural := 64;
      g_shift     : natural := 4;
-     stage_delay : time    := 125 ps
+     stage_delay : time    := 575 ps
    );
    port (
     clk_ref, reset, ref_lost : in  std_logic;
@@ -108,7 +108,6 @@ begin
       stage_delay => stage_delay
     )
     port map(
-      delay_adj => "00",
       CNT_int   => cnt_word(10 downto 7),
       CNT_frac  => std_logic_vector(cnt_word(6 downto 0)),
       ctrl_tog  => cnt_tog,

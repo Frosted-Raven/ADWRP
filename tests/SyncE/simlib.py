@@ -30,7 +30,7 @@ def ints(text):
 
 def add_scenario_args(ap):
     ap.add_argument("--ppm", type=ints, default=[-2500, -1000, -100, 0, 100, 1000, 2500], help="reference period offsets")
-    ap.add_argument("--stage-fs", type=ints, default=[110000, 125000, 150000], help="DCO stage delays in fs")
+    ap.add_argument("--stage-fs", type=ints, default=[500000, 575000, 650000], help="DCO stage delays in fs")
     ap.add_argument("--mismatch", type=ints, default=[-20000, -10000, 0, 10000, 20000],
                     help="main ring stage delay offset from the helper ring in ppm, main stage only")
     ap.add_argument("--tref-fs", type=int, default=8000000)

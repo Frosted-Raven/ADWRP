@@ -7,7 +7,7 @@ entity tune_tb is
   generic(
     N            : natural := 64;
     Tref_fs      : natural := 8000000;
-    stage_fs     : natural := 125000;
+    stage_fs     : natural := 575000;
     mismatch_ppm : integer := 0;
     b_coef       : integer := -63;
     g_coef       : natural := 16;

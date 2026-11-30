@@ -6,14 +6,14 @@ entity pll is
   generic(
     N            : natural := 64;
     b_coef       : integer := -60;
-    g_coef       : natural := 32;
+    g_coef       : natural := 7;
     g_shift      : natural := 3;
     helper_b     : integer := -56;
-    helper_g     : natural := 64;
+    helper_g     : natural := 32;
     helper_shift : natural := 4;
-    helper_delay : time    := 125 ps;
-    main_delay   : time    := 125 ps;
-    seed_bias    : natural := 8500;
+    helper_delay : time    := 575 ps;
+    main_delay   : time    := 575 ps;
+    seed_bias    : natural := 0;
     lck_thresh   : natural := 16;
     hold_k       : natural := 6
   );
@@ -27,12 +27,14 @@ architecture SyncE of pll is
   signal dco_clk, cnt_tog, toggle, lock,  h_lock_flg : std_logic;
   signal seeded, hold, ref_lost : std_logic;
   signal pll_clk_out, pll_rst, error_valid : std_logic;
-  signal time_diff, phase_off, phase_err : signed(17 downto 0);
-  signal transfer_reg1, transfer_reg2, transfer_func_in, transfer_func_out : signed(17 downto 0);
+  signal time_diff, phase_off, phase_err, phase_err_r : signed(17 downto 0);
+  signal transfer_reg1, transfer_reg2, transfer_func_in, transfer_func_out, func_out_r : signed(17 downto 0);
   signal cnt_word : unsigned(19 downto 0);
-  signal mult : signed(25 downto 0);
+  signal mult, mult_r : signed(25 downto 0);
   signal fcw_s : signed(29 downto 0);
-  signal CNT_word_in, CNT_word_reg : unsigned(19 downto 0);
+  signal CNT_word_in, CNT_word_p, CNT_word_reg : unsigned(19 downto 0);
+  signal ev_d, avg_upd : std_logic;
+  signal pipe_ok : std_logic_vector(2 downto 0);
   signal seed_data : unsigned(10 downto 0);
   signal modifier, seed_calc, avg : unsigned(19 downto 0);
   signal avg_acc : unsigned(19 + hold_k downto 0);
@@ -40,7 +42,7 @@ architecture SyncE of pll is
   constant b_coef_s : signed(6 downto 0) := to_signed(b_coef, 7);
   constant g_coef_u : unsigned(6 downto 0) := to_unsigned(g_coef, 7);
   constant start : natural := 458752;
-  constant ring_k : natural := 39;
+  constant ring_k : natural := 18;
 begin
   phase_detect : entity work.ddmtd
     generic map(
@@ -69,7 +71,6 @@ begin
       stage_delay => main_delay
     )
     port map(
-      delay_adj => "00",
       CNT_int   => cnt_word(19 downto 16),
       CNT_frac  => std_logic_vector(cnt_word(15 downto 0)),
       ctrl_tog  => cnt_tog,
@@ -80,9 +81,9 @@ begin
 -- L(z) function to filter time_diff to cnt_word
   phase_err <= time_diff - phase_off;
 
-  transfer_func_in <= to_signed(131071, 18) when ((resize(transfer_reg1, 19)+phase_err) > 131071) else
-                      to_signed(-131072,18) when ((resize(transfer_reg1, 19)+phase_err) <-131072) else
-                      resize(phase_err + transfer_reg1, 18);
+  transfer_func_in <= to_signed(131071, 18) when ((resize(transfer_reg1, 19)+phase_err_r) > 131071) else
+                      to_signed(-131072,18) when ((resize(transfer_reg1, 19)+phase_err_r) <-131072) else
+                      resize(phase_err_r + transfer_reg1, 18);
 
   process(pll_clk_out, pll_rst)
   begin
@@ -98,7 +99,25 @@ begin
       seeded <= '0';
       hold <= '0';
       phase_off <= (others=>'0');
+      phase_err_r <= (others=>'0');
+      func_out_r <= (others=>'0');
+      mult_r <= (others=>'0');
+      CNT_word_p <= to_unsigned(start, 20);
+      ev_d <= '0';
+      avg_upd <= '0';
+      pipe_ok <= (others=>'0');
     elsif(rising_edge(pll_clk_out)) then
+      phase_err_r <= phase_err;
+      func_out_r <= transfer_func_out;
+      mult_r <= mult;
+      CNT_word_p <= CNT_word_in;
+      ev_d <= error_valid;
+      pipe_ok <= pipe_ok(1 downto 0) & '1';
+      avg_upd <= '0';
+      if(avg_upd = '1') then
+        avg_acc <= avg_acc - shift_right(avg_acc, hold_k) + resize(CNT_word_reg, 20 + hold_k);
+      end if;
+
       if(seeded = '0') then
         if(h_lock_flg = '1') then
           modifier <= seed_calc;
@@ -106,6 +125,7 @@ begin
           avg_acc <= shift_left(resize(seed_calc, 20 + hold_k), hold_k);
           toggle <= not toggle;
           seeded <= '1';
+          pipe_ok <= (others=>'0');
         end if;
       elsif(ref_lost = '1' or h_lock_flg = '0') then
         if(hold = '0') then
@@ -121,14 +141,16 @@ begin
         transfer_reg1 <= (others=>'0');
         transfer_reg2 <= (others=>'0');
         hold <= '0';
-      elsif(error_valid = '1') then
+        pipe_ok <= (others=>'0');
+      elsif(ev_d = '1' and pipe_ok(2) = '1') then
          transfer_reg2 <= transfer_reg1;
          transfer_reg1 <= transfer_func_in;
-         CNT_word_reg <= CNT_word_in;
-         avg_acc <= avg_acc - shift_right(avg_acc, hold_k) + resize(CNT_word_in, 20 + hold_k);
+         CNT_word_reg <= CNT_word_p;
+         avg_upd <= '1';
          toggle <= not toggle;
+         pipe_ok <= (others=>'0');
 
-         if(abs(phase_err) <= lck_thresh) then
+         if(abs(phase_err_r) <= lck_thresh) then
            if(lock_state = 64) then
              lock <= '1';
            else
@@ -149,8 +171,8 @@ begin
 
   transfer_func_out <= resize(shift_right((transfer_reg2 * b_coef_s), 6), 18) + resize(transfer_reg1, 18);
 
-  mult <= transfer_func_out * signed('0' & g_coef_u);
-  fcw_s <= shift_left(resize(mult, 30), g_shift) + signed(resize(modifier, 30));
+  mult <= func_out_r * signed('0' & g_coef_u);
+  fcw_s <= shift_left(resize(mult_r, 30), g_shift) + signed(resize(modifier, 30));
 
   CNT_word_in <= (others=>'0') when (fcw_s < 0)    else
                  (others=>'1') when (fcw_s > 1048575) else

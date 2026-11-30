@@ -28,10 +28,10 @@ architecture SyncE of pfd is
   signal reg1in, reg1 : signed(13 downto 0);
   signal reg2in, reg2 : signed(12 downto 0);
   signal transfer_func_in, transfer_reg1, transfer_reg2 : signed(16 downto 0);
-  signal transfer_func_out : signed(16 downto 0);
-  signal mult : signed(24 downto 0);
+  signal transfer_func_out, func_out_r : signed(16 downto 0);
+  signal mult, mult_r : signed(24 downto 0);
   signal fcw_s : signed(15 downto 0);
-  signal CNT_word_in, CNT_word_reg : unsigned(10 downto 0);
+  signal CNT_word_in, CNT_word_p, CNT_word_reg : unsigned(10 downto 0);
   signal lock_status : integer range 0 to 64;
   constant start: natural := 1024;
 begin
@@ -113,11 +113,17 @@ begin
     transfer_reg2 <= (others => '0');
     CNT_word_reg <= to_unsigned(start, 11);
     toggle <= '0';
+    func_out_r <= (others => '0');
+    mult_r <= (others => '0');
+    CNT_word_p <= to_unsigned(start, 11);
   elsif(rising_edge(clk_dco)) then
+    func_out_r <= transfer_func_out;
+    mult_r <= mult;
+    CNT_word_p <= CNT_word_in;
     if(strobe = '1') then
       transfer_reg2 <= transfer_reg1;
       transfer_reg1 <= transfer_func_in;
-      CNT_word_reg <= CNT_word_in;
+      CNT_word_reg <= CNT_word_p;
       toggle <= not toggle;
     end if;
   end if;
@@ -129,8 +135,8 @@ transfer_func_in <= to_signed(65535,17)  when ((resize(transfer_reg1, 18)+reg2) 
 
 transfer_func_out <= resize(shift_right((transfer_reg2 * b_coef), 6), 17) + resize(transfer_reg1, 17);
 
-mult <= transfer_func_out * signed('0' & g_coef);
-fcw_s <= resize(shift_right(mult, g_shift), 16) + to_signed(start, 16);
+mult <= func_out_r * signed('0' & g_coef);
+fcw_s <= resize(shift_right(mult_r, g_shift), 16) + to_signed(start, 16);
 
 CNT_word_in <= "00000000000" when (fcw_s < 0)    else
                "11111111111" when (fcw_s > 2047) else
