@@ -24,6 +24,16 @@ entity pll is
 end pll;
 
 architecture SyncE of pll is
+  constant b_coef_s : signed(6 downto 0) := to_signed(b_coef, 7);
+  constant g_coef_u : unsigned(6 downto 0) := to_unsigned(g_coef, 7);
+  constant start : natural := 458752;
+  constant ring_k : natural := 18;
+  constant f_window : natural := 1024;
+  constant f_target : natural := f_window * (N+1) / N;
+  constant acq_shift : natural := 7;
+  constant acq_thresh : natural := 2;
+  constant acq_hits : natural := 2;
+
   signal dco_clk, cnt_tog, toggle, lock,  h_lock_flg : std_logic;
   signal seeded, hold, ref_lost : std_logic;
   signal pll_clk_out, pll_rst, error_valid : std_logic;
@@ -39,10 +49,13 @@ architecture SyncE of pll is
   signal modifier, seed_calc, avg : unsigned(19 downto 0);
   signal avg_acc : unsigned(19 + hold_k downto 0);
   signal lock_state : integer range 0 to 64;
-  constant b_coef_s : signed(6 downto 0) := to_signed(b_coef, 7);
-  constant g_coef_u : unsigned(6 downto 0) := to_unsigned(g_coef, 7);
-  constant start : natural := 458752;
-  constant ring_k : natural := 18;
+  signal f_valid, f_valid_d, acq, cyc_clr : std_logic;
+  signal f_count : unsigned(12 downto 0);
+  signal f_err, f_err_r : signed(13 downto 0);
+  signal acq_calc : signed(23 downto 0);
+  signal acq_next : unsigned(19 downto 0);
+  signal acq_good : integer range 0 to acq_hits;
+
 begin
   phase_detect : entity work.ddmtd
     generic map(
@@ -55,6 +68,7 @@ begin
     port map(
       clk_ref     => clk_ref,
       dco_clk     => dco_clk,
+      cyc_clr     => cyc_clr,
       reset       => reset,
       time_diff   => time_diff,
       error_valid => error_valid,
@@ -78,6 +92,19 @@ begin
       clk_out   => dco_clk
     );
 
+  freq_count : entity work.freqCount
+    generic map(
+      bits   => 13,
+      window => f_window
+    )
+    port map(
+      clk_meas    => dco_clk,
+      clk_ref     => pll_clk_out,
+      reset       => reset,
+      count_valid => f_valid,
+      count       => f_count
+    );
+
 -- L(z) function to filter time_diff to cnt_word
   phase_err <= time_diff - phase_off;
 
@@ -85,6 +112,11 @@ begin
                       to_signed(-131072,18) when ((resize(transfer_reg1, 19)+phase_err_r) <-131072) else
                       resize(phase_err_r + transfer_reg1, 18);
 
+  f_err <= signed(resize(f_count, 14)) - to_signed(f_target, 14);
+  acq_calc <= signed(resize(CNT_word_reg, 24)) - shift_left(resize(f_err_r, 24), acq_shift);
+  acq_next <= (others=>'0') when (acq_calc < 0) else
+              (others=>'1') when (acq_calc > 1048575) else
+              unsigned(acq_calc(19 downto 0));
   process(pll_clk_out, pll_rst)
   begin
     if(pll_rst = '0') then
@@ -106,6 +138,10 @@ begin
       ev_d <= '0';
       avg_upd <= '0';
       pipe_ok <= (others=>'0');
+      acq <= '0';
+      acq_good <= 0;
+      f_valid_d <= '0';
+      f_err_r <= (others=>'0');
     elsif(rising_edge(pll_clk_out)) then
       phase_err_r <= phase_err;
       func_out_r <= transfer_func_out;
@@ -114,18 +150,37 @@ begin
       ev_d <= error_valid;
       pipe_ok <= pipe_ok(1 downto 0) & '1';
       avg_upd <= '0';
+      f_err_r <= f_err;
+      f_valid_d <= f_valid;
       if(avg_upd = '1') then
         avg_acc <= avg_acc - shift_right(avg_acc, hold_k) + resize(CNT_word_reg, 20 + hold_k);
       end if;
 
       if(seeded = '0') then
-        if(h_lock_flg = '1') then
-          modifier <= seed_calc;
+        if(h_lock_flg = '0') then
+          acq <= '0';
+          acq_good <= 0;
+        elsif(acq = '0') then
           CNT_word_reg <= seed_calc;
-          avg_acc <= shift_left(resize(seed_calc, 20 + hold_k), hold_k);
           toggle <= not toggle;
-          seeded <= '1';
-          pipe_ok <= (others=>'0');
+          acq <= '1';
+          acq_good <= 0;
+        elsif(f_valid_d = '1') then
+          CNT_word_reg <= acq_next;
+          toggle <= not toggle;
+          if(abs(f_err_r) <= acq_thresh) then
+            if(acq_good = acq_hits) then
+              modifier <= acq_next;
+              phase_off <= time_diff;
+              avg_acc <= shift_left(resize(acq_next, 20 + hold_k), hold_k);
+              seeded <= '1';
+              pipe_ok <= (others=>'0');
+            else
+              acq_good <= acq_good + 1;
+            end if;
+          else
+            acq_good <= 0;
+          end if;
         end if;
       elsif(ref_lost = '1' or h_lock_flg = '0') then
         if(hold = '0') then
@@ -177,6 +232,7 @@ begin
   CNT_word_in <= (others=>'0') when (fcw_s < 0)    else
                  (others=>'1') when (fcw_s > 1048575) else
                  unsigned(fcw_s(19 downto 0));
+  cyc_clr <= not seeded;
   cnt_word <= CNT_word_reg;
   cnt_tog  <= toggle;
   clk_out <= dco_clk;

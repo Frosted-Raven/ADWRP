@@ -50,6 +50,7 @@ set_global_assignment -name VHDL_FILE //wsl.localhost/Ubuntu/home/frost/sandbot/
 set_global_assignment -name VHDL_FILE //wsl.localhost/Ubuntu/home/frost/sandbot/ADWRP/src/SyncE/microPll.vhd
 set_global_assignment -name VHDL_FILE //wsl.localhost/Ubuntu/home/frost/sandbot/ADWRP/src/SyncE/mainPll.vhd
 set_global_assignment -name VHDL_FILE //wsl.localhost/Ubuntu/home/frost/sandbot/ADWRP/src/SyncE/ddmtd.vhd
+set_global_assignment -name VHDL_FILE //wsl.localhost/Ubuntu/home/frost/sandbot/ADWRP/src/SyncE/freqCount.vhd
 set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
 set_global_assignment -name MIN_CORE_JUNCTION_TEMP 0
 set_global_assignment -name MAX_CORE_JUNCTION_TEMP 85

@@ -13,7 +13,7 @@ entity ddmtd is
     good_beats   : natural := 16
   );
   port(
-    clk_ref, dco_clk, reset : in std_logic;
+    clk_ref, dco_clk, reset, cyc_clr : in std_logic;
     error_valid, pll_clk_out, pll_rst_out, lock_flg, ref_flag : out std_logic;
     time_diff : out signed(17 downto 0);
     seed_data : out unsigned(10 downto 0)
@@ -108,7 +108,7 @@ begin
       phase_r <= phase;
       diff_reg <= diff_now;
 
-      if(lost_ref = '1') then
+      if(lost_ref = '1' or cyc_clr = '1') then
         phase_prv <= phase_r;
         cycles <= 0;
       elsif(valid_d = '1') then
@@ -178,7 +178,8 @@ begin
                cycles - 1 when((step> (N/2)) and (cycles >-max_cycles)) else
                cycles;
 
-  diff_now <= phase_r + to_signed(cycles_in * N, 18);
+  diff_now <= phase_r when((lost_ref = '1') or (cyc_clr = '1')) else
+              phase_r + to_signed(cycles_in * N, 18);
   time_diff <= diff_reg;
   lock_flg <= is_locked;
   ref_flag <= lost_ref;

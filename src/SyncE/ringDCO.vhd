@@ -22,13 +22,13 @@ end ringDCO;
 
 
 architecture SyncE of ringDCO is
-   constant clk_tap  : natural := fix_stages - 1;
+   constant clk_tap  : natural := 0;
    constant fix_len  : natural := fix_stages;
 
    signal lpback, dco_out, dsm_clk: std_logic;
    signal tap : std_logic_vector(select_delay-1 downto 0);
    signal f_tap : std_logic_vector(fix_len-1 downto 0);
-   signal sel_r, sel_d : std_logic_vector(select_delay-2 downto 0);
+   signal sel_r, sel_f, sel_d : std_logic_vector(select_delay-2 downto 0);
    signal s1 : std_logic;
    signal s2 : std_logic_vector(1 downto 0);
    signal s_out : signed(3 downto 0);
@@ -99,8 +99,8 @@ begin
         tog_s <= (others => '0');
         cnt_int_sync <= (others => '0');
         cnt_frac_sync <= (others => '0');
-        sel_r <= (others => '0');
-        sel_r(0) <= '1';
+        sel_f <= (others => '0');
+        sel_f(0) <= '1';
 
       elsif(falling_edge(dsm_clk)) then
         -- Sync Controls
@@ -121,9 +121,8 @@ begin
                    resize(signed'('0' & s2(0)), 5) - resize(signed'('0' & s2(1)), 5);
 
          s_out <= resize(s_calc, 4);
+         sel_f <= sel_d;
 
-        -- Register the decoded select so it changes in one step
-         sel_r <= sel_d;
 
         --Psuedo Random
          lfsr_var := lfsr_var xor std_logic_vector(shift_right(unsigned(lfsr_var), 7));
@@ -132,6 +131,17 @@ begin
          lfsr <= lfsr_var;
 
 
+      end if;
+   end process;
+
+-- Register the decoded select so it changes in one step
+   process(dsm_clk, dsm_rst)
+   begin
+      if(dsm_rst = '0') then
+        sel_r <= (others => '0');
+        sel_r(0) <= '1';
+      elsif(rising_edge(dsm_clk)) then
+        sel_r <= sel_f after 8 * prop_delay;
       end if;
    end process;
 
