@@ -57,6 +57,21 @@ architecture Behavioral of ptp_master is
 
 begin
 
+    -- Assert transmission signals based on the current state.
+
+    sync_tx <= '1'
+        when state = SEND_SYNC and reset = '1'
+        else '0';
+
+    follow_up_tx <= '1'
+        when state = SEND_FOLLOW_UP and reset = '1'
+        else '0';
+
+    delay_resp_tx <= '1'
+        when state = SEND_DELAY_RESP and reset = '1'
+        else '0';
+
+
     process(clk)
     begin
 
@@ -70,19 +85,12 @@ begin
                 t1_reg <= (others => '0');
                 t4_reg <= (others => '0');
 
-                sync_tx       <= '0';
-                follow_up_tx  <= '0';
-                delay_resp_tx <= '0';
-                done          <= '0';
+                done <= '0';
 
             else
 
-                -- Default outputs prevent continuous
-                -- transmission of the same message
-                sync_tx       <= '0';
-                follow_up_tx  <= '0';
-                delay_resp_tx <= '0';
-                done          <= '0';
+                -- Default completion signal
+                done <= '0';
 
                 case state is
 
@@ -96,10 +104,10 @@ begin
                         end if;
 
 
-                    -- Send Sync and record timestamp t1
+                    -- Capture t1 when the Sync message
+                    -- is accepted by the network
                     when SEND_SYNC =>
 
-                        sync_tx <= '1';
                         t1_reg <= current_time;
 
                         state <= SEND_FOLLOW_UP;
@@ -107,8 +115,6 @@ begin
 
                     -- Send Follow Up containing t1
                     when SEND_FOLLOW_UP =>
-
-                        follow_up_tx <= '1';
 
                         state <= WAIT_DELAY_REQ;
 
@@ -128,8 +134,6 @@ begin
 
                     -- Send Delay Response containing t4
                     when SEND_DELAY_RESP =>
-
-                        delay_resp_tx <= '1';
 
                         state <= COMPLETE;
 

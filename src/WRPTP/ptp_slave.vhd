@@ -6,31 +6,31 @@ use IEEE.NUMERIC_STD.ALL;
 entity ptp_slave is
 
     port (
-        clk   : in std_logic;
-        reset : in std_logic;
+        clk          : in std_logic;
+        reset        : in std_logic;
 
         -- Current slave clock timestamp
         current_time : in unsigned(63 downto 0);
 
-        -- Incoming PTP messages from master
+        -- Incoming PTP messages
         sync_rx       : in std_logic;
         follow_up_rx  : in std_logic;
         delay_resp_rx : in std_logic;
 
-        -- Incoming timestamp payloads
+        -- Timestamps received from the master
         t1_in : in unsigned(63 downto 0);
         t4_in : in unsigned(63 downto 0);
 
-        -- Outgoing Delay Request to master
+        -- Outgoing Delay Request
         delay_req_tx : out std_logic;
 
-        -- Four timestamps for PTP calculator
+        -- Collected timestamps for PTP calculator
         t1_out : out unsigned(63 downto 0);
         t2_out : out unsigned(63 downto 0);
         t3_out : out unsigned(63 downto 0);
         t4_out : out unsigned(63 downto 0);
 
-        -- Indicates all four timestamps are ready
+        -- Indicates all timestamps are ready
         data_valid : out std_logic
     );
 
@@ -65,6 +65,12 @@ architecture Behavioral of ptp_slave is
 
 begin
 
+    -- Assert Delay Request before the rising edge that captures t3 and transfers the message
+    delay_req_tx <= '1'
+        when state = SEND_DELAY_REQ and reset = '1'
+        else '0';
+
+
     process(clk)
     begin
 
@@ -75,24 +81,21 @@ begin
 
                 state <= WAIT_SYNC;
 
-                -- Clear all timestamp registers
                 t1_reg <= (others => '0');
                 t2_reg <= (others => '0');
                 t3_reg <= (others => '0');
                 t4_reg <= (others => '0');
 
-                delay_req_tx <= '0';
-                data_valid   <= '0';
+                data_valid <= '0';
 
             else
 
-                -- Default outputs create single-cycle pulses
-                delay_req_tx <= '0';
-                data_valid   <= '0';
+                -- Default data valid signal
+                data_valid <= '0';
 
                 case state is
 
-                    -- Wait for Sync from master
+                    -- Wait for Sync from the master
                     when WAIT_SYNC =>
 
                         if sync_rx = '1' then
@@ -105,12 +108,11 @@ begin
                         end if;
 
 
-                    -- Wait for Follow Up containing t1
+                    -- Receive timestamp t1 from master
                     when WAIT_FOLLOW_UP =>
 
                         if follow_up_rx = '1' then
 
-                            -- Store master's Sync timestamp
                             t1_reg <= t1_in;
 
                             state <= SEND_DELAY_REQ;
@@ -118,23 +120,20 @@ begin
                         end if;
 
 
-                    -- Send Delay Request to master
+                    -- Capture t3 when the network
+                    -- accepts the Delay Request
                     when SEND_DELAY_REQ =>
 
-                        delay_req_tx <= '1';
-
-                        -- Capture transmission timestamp t3
                         t3_reg <= current_time;
 
                         state <= WAIT_DELAY_RESP;
 
 
-                    -- Wait for Delay Response containing t4
+                    -- Wait for timestamp t4 from master
                     when WAIT_DELAY_RESP =>
 
                         if delay_resp_rx = '1' then
 
-                            -- Store master's reception timestamp
                             t4_reg <= t4_in;
 
                             state <= COMPLETE;
@@ -145,10 +144,8 @@ begin
                     -- All four timestamps are available
                     when COMPLETE =>
 
-                        -- Trigger the PTP calculator
                         data_valid <= '1';
 
-                        -- Prepare for the next exchange
                         state <= WAIT_SYNC;
 
                 end case;
@@ -159,7 +156,7 @@ begin
 
     end process;
 
-    -- Connect timestamp registers to outputs
+    -- Send stored timestamps to the PTP calculator
     t1_out <= t1_reg;
     t2_out <= t2_reg;
     t3_out <= t3_reg;
